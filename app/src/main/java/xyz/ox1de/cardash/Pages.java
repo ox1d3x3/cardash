@@ -33,7 +33,7 @@ import java.util.Locale;
  */
 final class Pages {
 
-    static final int NONE = -1, SETTINGS = 0, PERF = 1, CAR = 2, RAW = 3;
+    static final int NONE = -1, SETTINGS = 0, PERF = 1, CAR = 2, RAW = 3, TRIPS = 4, CARE = 5;
 
     final MainActivity a;
     final List<Integer> stack = new ArrayList<>();
@@ -131,6 +131,7 @@ final class Pages {
         rawTv = null;
         liveBox = null;
         liveState = null;
+        tripBox = null;
 
         LinearLayout root = col();
         LinearLayout head = new LinearLayout(a);
@@ -144,7 +145,7 @@ final class Pages {
         b.setContentDescription(stack.size() > 1 ? "Back" : "Close");
         b.setOnClickListener(v -> back());
         head.addView(b, new LinearLayout.LayoutParams(k(66), k(66)));
-        TextView t = text(new String[]{"Settings", "Performance", "Car data", "Raw data"}[top()], 30, L.text, true);
+        TextView t = text(new String[]{"Settings", "Performance", "Car data", "Raw data", "Trips", "Car care"}[top()], 30, L.text, true);
         t.setPadding(k(8), 0, 0, 0);
         head.addView(t);
         LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(MATCH, k(66));
@@ -157,7 +158,7 @@ final class Pages {
         bl.topMargin = k(10);
         root.addView(body, bl);
 
-        View left = top() == SETTINGS ? sections() : top() == PERF ? unitCard() : carCard();
+        View left = top() == SETTINGS ? sections() : top() == PERF ? unitCard() : top() == TRIPS ? tripCard() : top() == CARE ? careCard() : carCard();
         LinearLayout.LayoutParams ll = a.port ? new LinearLayout.LayoutParams(MATCH, WRAP) : new LinearLayout.LayoutParams(k(top() == SETTINGS ? 300 : 420), MATCH);
         body.addView(left, ll);
         listScroll = new ScrollView(a);
@@ -174,6 +175,8 @@ final class Pages {
             case SETTINGS: settings(); break;
             case PERF: perf(); break;
             case CAR: carRows(); break;
+            case TRIPS: tripRows(); break;
+            case CARE: careRows(); break;
             default: rawRows(); break;
         }
         FrameLayout.LayoutParams fl = new FrameLayout.LayoutParams(MATCH, MATCH);
@@ -318,6 +321,9 @@ final class Pages {
                 row("Speed units", a.unitName(), a::toggleUnits);
                 int al = sp.getInt("alert", 0);
                 row("Speed alert", al == 0 ? "Off" : "Above " + al + " " + a.unitName(), a::pickAlert);
+                row("Trips", a.tripsOn() ? "On" : "Off. Distance, time and where the car stands", () -> open(TRIPS));
+                String due = a.serviceDue();
+                row("Car care", due != null ? due : "Fuel cost and service reminders", due != null ? a.look.warn : a.look.text2, () -> open(CARE));
                 row("Car data", a.car.live ? "Connected" : a.car.source() == CarLink.OFF ? "Not set up" : a.car.state, () -> open(CAR));
                 toggle("Driver sits on the right", "Tells the driver's door from the passenger's", a.look.text2, a.driverRight(),
                         on -> { sp.edit().putBoolean("driverRight", on).apply(); a.renderCar(); });
@@ -671,5 +677,291 @@ final class Pages {
         rawTv.setPadding(0, k(12), 0, k(12));
         list.addView(rawTv);
         carChanged();
+    }
+
+    // ------------------------------------------------------------------ trips
+
+    private LinearLayout tripBox;
+
+    void tripChanged() { if (top() == TRIPS && tripBox != null) { tripBox.removeAllViews(); tripFacts(); } }
+
+    private static long midnight(int daysBack) {
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        c.set(java.util.Calendar.HOUR_OF_DAY, 0);
+        c.set(java.util.Calendar.MINUTE, 0);
+        c.set(java.util.Calendar.SECOND, 0);
+        c.set(java.util.Calendar.MILLISECOND, 0);
+        c.add(java.util.Calendar.DAY_OF_MONTH, -daysBack);
+        return c.getTimeInMillis();
+    }
+
+    private String money(double v) { return a.sp.getString("currency", "$") + String.format(Locale.US, "%,.2f", v); }
+
+    private View tripCard() {
+        LinearLayout c = card();
+        tripBox = col();
+        c.addView(tripBox);
+        c.addView(new View(a), lp(1, a.port ? k(16) : 0, a.port ? 0 : 1f));
+        c.addView(button("Where the car stands", !Double.isNaN(a.trips().lat), this::showPlace), new LinearLayout.LayoutParams(MATCH, k(64)));
+        tripFacts();
+        return c;
+    }
+
+    private void tripFacts() {
+        TripLog l = a.trips();
+        TripLog.Trip t = l.cur != null && l.cur.m >= TripLog.MIN_M ? l.cur : null;
+        tripBox.addView(text(t != null ? "This trip" : a.tripsOn() ? "Waiting to drive off" : "Trips are off", 26, a.look.text, true));
+        if (t != null) {
+            fact(tripBox, "Distance", a.farText(t.m));
+            fact(tripBox, "Time", MainActivity.lasted(t.end - t.start));
+        }
+        double[] d = l.since(midnight(0)), w = l.since(midnight(6)), m = l.since(midnight(29));
+        fact(tripBox, "Today", a.farText(d[0]));
+        fact(tripBox, "Last 7 days", a.farText(w[0]));
+        fact(tripBox, "Last 30 days", a.farText(m[0]));
+        double per = l.costPerKm();
+        if (!Double.isNaN(per)) fact(tripBox, "Fuel, 30 days", "About " + money(m[0] / 1000 * per));
+    }
+
+    private void tripRows() {
+        final TripLog l = a.trips();
+        toggle("Log my trips", "Keeps counting while maps or music is in front, with a small notification", a.look.text2, a.tripsOn(), on -> {
+            if (on && a.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+                a.requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, 1);
+                a.toast("Allow location first, then turn this on");
+                return;
+            }
+            a.sp.edit().putBoolean("trips", on).apply();
+            TripService.sync(a);
+            a.renderCar();
+        });
+        if (l.trips.isEmpty()) {
+            row("No trips yet", "A trip starts when you drive off and ends after ten minutes parked", null);
+        } else {
+            double per = l.costPerKm();
+            java.text.SimpleDateFormat day = new java.text.SimpleDateFormat("EEE d MMM, ", Locale.getDefault());
+            java.text.DateFormat hm = android.text.format.DateFormat.getTimeFormat(a);
+            for (int i = l.trips.size() - 1, n = 0; i >= 0 && n < 30; i--, n++) {
+                final TripLog.Trip t = l.trips.get(i);
+                java.util.Date s = new java.util.Date(t.start);
+                String note = a.farText(t.m) + " in " + MainActivity.lasted(t.end - t.start) + (Double.isNaN(per) ? "" : ", about " + money(t.m / 1000 * per) + " of fuel");
+                row(day.format(s) + hm.format(s), note, () -> showTrip(t));
+            }
+            row("Delete all trips", "Fill-ups and service reminders stay", () -> new AlertDialog.Builder(a, a.dlg()).setTitle("Delete all trips?")
+                    .setMessage("This can't be undone.").setPositiveButton("Delete", (d, w) -> { l.clearTrips(); a.renderCar(); refresh(); }).setNegativeButton("Cancel", null).show());
+        }
+        row("What is kept", "Times, distances and speeds, and the last place the car stood. Not the route. It never leaves this unit.", null);
+    }
+
+    private void showTrip(TripLog.Trip t) {
+        float f = a.mph() ? 2.23694f : 3.6f;
+        java.text.DateFormat hm = android.text.format.DateFormat.getTimeFormat(a);
+        new AlertDialog.Builder(a, a.dlg()).setTitle(a.farText(t.m))
+                .setMessage(hm.format(new java.util.Date(t.start)) + " to " + hm.format(new java.util.Date(t.end)) + "\n\nMoving: " + MainActivity.lasted(t.movingMs)
+                        + "\nAverage: " + Math.round(t.avg() * f) + " " + a.unitName() + "\nTop speed: " + Math.round(t.max * f) + " " + a.unitName())
+                .setPositiveButton("Close", null).show();
+    }
+
+    /** The screen stays in the car, so the place goes onto your phone: a code to scan. */
+    private void showPlace() {
+        final TripLog l = a.trips();
+        if (Double.isNaN(l.lat)) { a.toast(a.tripsOn() ? "No GPS yet" : "Turn trips on first"); return; }
+        if (a.lastSpeed > 1.4f) { a.toast("Do this parked"); return; }
+        final String at = String.format(Locale.US, "%.5f,%.5f", l.lat, l.lon);
+        boolean[][] q = Qr.of("https://maps.google.com/?q=" + at);
+        int n = Qr.N + 8;
+        android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(n, n, android.graphics.Bitmap.Config.ARGB_8888);
+        b.eraseColor(0xFFFFFFFF);
+        for (int y = 0; y < Qr.N; y++) for (int x = 0; x < Qr.N; x++) if (q[y][x]) b.setPixel(x + 4, y + 4, 0xFF000000);
+        int side = Math.max(1, k(300) / n) * n;
+        ImageView v = new ImageView(a);
+        v.setImageBitmap(android.graphics.Bitmap.createScaledBitmap(b, side, side, false));
+        v.setContentDescription("Code with the car's place");
+        LinearLayout c = col();
+        c.setGravity(Gravity.CENTER_HORIZONTAL);
+        c.setPadding(k(28), k(14), k(28), 0);
+        c.addView(v, new LinearLayout.LayoutParams(side, side));
+        TextView t = text("Scan it with your phone to find the way back to the car.", 19, a.look.text2, false);
+        t.setPadding(0, k(14), 0, 0);
+        c.addView(t);
+        new AlertDialog.Builder(a, a.dlg()).setTitle("Where the car stands").setView(c)
+                .setPositiveButton("Close", null)
+                .setNeutralButton("Open in maps", (d, w) -> a.startSafe(new Intent(Intent.ACTION_VIEW, Uri.parse("geo:" + at + "?q=" + at))))
+                .setNegativeButton("Forget it", (d, w) -> { l.forgetPlace(); refresh(); }).show();
+    }
+
+    // ------------------------------------------------------------------ car care
+
+    private double kmOut(double km) { return a.mph() ? km / 1.609344 : km; }
+    private double kmIn(double d) { return a.mph() ? d * 1.609344 : d; }
+    private String distUnit() { return a.mph() ? "mi" : "km"; }
+
+    private View careCard() {
+        final TripLog l = a.trips();
+        LinearLayout c = card();
+        String due = a.serviceDue();
+        c.addView(text(due != null ? due : l.jobs.isEmpty() ? "No reminders yet" : "Nothing due", 26, due != null ? a.look.warn : a.look.text, true));
+        fact(c, "Odometer", l.odo() < 0 ? "Not set" : String.format(Locale.US, "%,.0f %s", kmOut(l.odo()), distUnit()));
+        double u = l.litresPer100(), per = l.costPerKm();
+        if (!Double.isNaN(u)) {
+            fact(c, "Fuel use", String.format(Locale.US, "%.1f L per 100 %s", a.mph() ? u * 1.609344 : u, distUnit()));
+            if (!Double.isNaN(per)) fact(c, "Fuel cost", money(a.mph() ? per * 1.609344 : per) + " per " + distUnit());
+        } else {
+            TextView t = text("Fuel use shows after two full tanks.", 19, a.look.text2, false);
+            t.setPadding(0, k(9), 0, 0);
+            c.addView(t);
+        }
+        c.addView(new View(a), lp(1, a.port ? k(16) : 0, a.port ? 0 : 1f));
+        c.addView(button("Add a fill-up", true, this::addFill), new LinearLayout.LayoutParams(MATCH, k(64)));
+        return c;
+    }
+
+    private void careRows() {
+        final TripLog l = a.trips();
+        long now = System.currentTimeMillis();
+        for (final TripLog.Job j : l.jobs) {
+            int s = j.state(Math.max(0, l.odo()), now);
+            String d = a.jobDue(j, now, false);
+            row(j.name, Character.toUpperCase(d.charAt(0)) + d.substring(1), s > 0 ? a.look.warn : a.look.text2, () -> showJob(j));
+        }
+        row("Add a service reminder", "By distance, by months, or both", this::addJob);
+        row("Set the odometer", l.odo() < 0 ? "Type in what your car shows. Reminders by distance need it" : a.tripsOn() ? "Counts on by itself from your trips" : "Turn trips on and it counts on by itself", () ->
+                form("Odometer", new String[]{"Reading now (" + distUnit() + ")"}, new String[]{l.odo() < 0 ? "" : String.format(Locale.US, "%.0f", kmOut(l.odo()))}, null, (w, x) -> {
+                    double v = num(w[0]);
+                    if (v < 0) return "Type a number";
+                    l.setOdo(kmIn(v));
+                    return null;
+                }));
+        row("Currency sign", a.sp.getString("currency", "$"), () -> form("Currency sign", new String[]{"Sign, such as $ or £"}, new String[]{a.sp.getString("currency", "$")}, null, (w, x) -> {
+            if (w[0].isEmpty() || w[0].length() > 4) return "One to four characters";
+            a.sp.edit().putString("currency", w[0]).apply();
+            return null;
+        }));
+        java.text.SimpleDateFormat day = new java.text.SimpleDateFormat("d MMM yyyy", Locale.getDefault());
+        for (int i = l.fills.size() - 1, n = 0; i >= 0 && n < 20; i--, n++) {
+            final TripLog.Fill f = l.fills.get(i);
+            row(String.format(Locale.US, "%.1f L", f.litres) + (f.cost > 0 ? " for " + money(f.cost) : ""),
+                    day.format(new java.util.Date(f.t)) + String.format(Locale.US, ", at %,.0f %s", kmOut(f.km), distUnit()) + (f.full ? ", full tank" : ""),
+                    () -> new AlertDialog.Builder(a, a.dlg()).setTitle("Delete this fill-up?").setPositiveButton("Delete", (d, w) -> { l.removeFill(f); refresh(); })
+                            .setNegativeButton("Cancel", null).show());
+        }
+    }
+
+    /** @return what is wrong with the answers, or null when they are saved */
+    interface Save { String save(String[] words, boolean tick); }
+
+    private static double num(String s) { try { return Double.parseDouble(s.trim().replace(',', '.')); } catch (NumberFormatException e) { return -1; } }
+
+    /** A few text boxes in a dialog. Labels that mention a sign or a name take letters, the others numbers. */
+    private void form(String title, String[] labels, String[] start, String tick, final Save save) {
+        if (a.lastSpeed > 1.4f) { a.toast("Do this parked"); return; }
+        LinearLayout c = col();
+        c.setPadding(k(28), k(10), k(28), 0);
+        final android.widget.EditText[] e = new android.widget.EditText[labels.length];
+        for (int i = 0; i < labels.length; i++) {
+            c.addView(text(labels[i], 18, a.look.text2, false));
+            e[i] = new android.widget.EditText(a);
+            e[i].setSingleLine(true);
+            e[i].setText(start[i]);
+            e[i].setTextColor(a.look.text);
+            e[i].setTextSize(TypedValue.COMPLEX_UNIT_PX, k(24));
+            boolean words = labels[i].startsWith("Sign") || labels[i].startsWith("What");
+            e[i].setInputType(words ? android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                    : android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+            c.addView(e[i], new LinearLayout.LayoutParams(MATCH, WRAP));
+        }
+        final android.widget.CheckBox box = tick == null ? null : new android.widget.CheckBox(a);
+        if (box != null) {
+            box.setText(tick);
+            box.setChecked(true);
+            box.setTextColor(a.look.text);
+            box.setTextSize(TypedValue.COMPLEX_UNIT_PX, k(20));
+            c.addView(box);
+        }
+        ScrollView sv = new ScrollView(a);
+        sv.addView(c);
+        final AlertDialog d = new AlertDialog.Builder(a, a.dlg()).setTitle(title).setView(sv).setPositiveButton("Save", null).setNegativeButton("Cancel", null).create();
+        d.show();
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {       // stays open if something is missing
+            String[] w = new String[e.length];
+            for (int i = 0; i < w.length; i++) w[i] = e[i].getText().toString().trim();
+            String wrong = save.save(w, box != null && box.isChecked());
+            if (wrong != null) { a.toast(wrong); return; }
+            d.dismiss();
+            a.renderCar();
+            refresh();
+        });
+    }
+
+    private void addFill() {
+        final TripLog l = a.trips();
+        form("Add a fill-up", new String[]{"Litres", "Price paid", "Odometer (" + distUnit() + ")"},
+                new String[]{"", "", l.odo() < 0 ? "" : String.format(Locale.US, "%.0f", kmOut(l.odo()))}, "I filled the tank right up", (w, full) -> {
+            TripLog.Fill f = new TripLog.Fill();
+            f.t = System.currentTimeMillis();
+            f.litres = num(w[0]);
+            f.cost = w[1].isEmpty() ? 0 : num(w[1]);
+            f.km = kmIn(num(w[2]));
+            f.full = full;
+            if (f.litres <= 0) return "How many litres?";
+            if (f.cost < 0) return "The price isn't a number";
+            if (f.km < 0) return "What does the odometer show?";
+            l.addFill(f);
+            return null;
+        });
+    }
+
+    private void addJob() {
+        final String[] n = {"Oil and filter", "Tyres: rotate and check", "Brake fluid", "Air filter", "Registration", "Something else"};
+        final int[] km = {10_000, 10_000, 0, 20_000, 0, 0}, mo = {12, 0, 24, 24, 12, 0};
+        new AlertDialog.Builder(a, a.dlg()).setTitle("What should I remind you of?")
+                .setItems(n, (d, i) -> editJob(null, i == n.length - 1 ? "" : n[i], km[i], mo[i])).setNegativeButton("Cancel", null).show();
+    }
+
+    private void editJob(final TripLog.Job old, String name, int km, int months) {
+        final TripLog l = a.trips();
+        String every = km == 0 ? "" : String.format(Locale.US, "%.0f", a.mph() ? Math.rint(kmOut(km) / 100) * 100 : km);
+        form(old == null ? "New reminder" : "Change reminder", new String[]{"What", "Every how many " + distUnit() + " (your handbook says)", "Every how many months"},
+                new String[]{name, every, months == 0 ? "" : "" + months}, null, (w, x) -> {
+            int k = w[1].isEmpty() ? 0 : (int) Math.round(kmIn(num(w[1]))), m = w[2].isEmpty() ? 0 : (int) num(w[2]);
+            if (w[0].isEmpty()) return "Give it a name";
+            if (k < 0 || m < 0 || k + m == 0) return "Fill in a distance, months, or both";
+            if (k > 0 && l.odo() < 0) return "Set the odometer first, or use months only";
+            TripLog.Job j = old == null ? new TripLog.Job() : old;
+            j.name = w[0];
+            j.everyKm = k;
+            j.everyMonths = m;
+            if (old == null) { j.lastKm = Math.max(0, l.odo()); j.lastT = System.currentTimeMillis(); l.jobs.add(j); }
+            l.saveJobs();
+            return null;
+        });
+    }
+
+    private void showJob(final TripLog.Job j) {
+        final TripLog l = a.trips();
+        new AlertDialog.Builder(a, a.dlg()).setTitle(j.name)
+                .setItems(new String[]{"Done today", "It was done earlier", "Change it", "Delete it"}, (d, i) -> {
+                    if (i == 0) { j.lastKm = Math.max(0, l.odo()); j.lastT = System.currentTimeMillis(); }
+                    else if (i == 1) { earlier(j); return; }
+                    else if (i == 2) { editJob(j, j.name, j.everyKm, j.everyMonths); return; }
+                    else l.jobs.remove(j);
+                    l.saveJobs();
+                    a.renderCar();
+                    refresh();
+                }).setNegativeButton("Cancel", null).show();
+    }
+
+    private void earlier(final TripLog.Job j) {
+        final TripLog l = a.trips();
+        form("When was it last done?", new String[]{"Odometer then (" + distUnit() + ")", "Months ago"}, new String[]{String.format(Locale.US, "%.0f", kmOut(j.lastKm)), "0"}, null, (w, x) -> {
+            double km = num(w[0]), m = num(w[1]);
+            if (km < 0 || m < 0) return "Fill in both";
+            java.util.Calendar c = java.util.Calendar.getInstance();
+            c.add(java.util.Calendar.MONTH, -(int) m);
+            j.lastKm = kmIn(km);
+            j.lastT = c.getTimeInMillis();
+            l.saveJobs();
+            return null;
+        });
     }
 }

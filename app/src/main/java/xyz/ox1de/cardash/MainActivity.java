@@ -308,7 +308,7 @@ public class MainActivity extends Activity {
         restoreWidget();
         Anim.press(speedBox, 0.95f);
         Anim.press(carCard, 0.97f);
-        carCard.setOnClickListener(v -> pages.open(Pages.CAR));
+        carCard.setOnClickListener(v -> pages.open(cardPage));
         findViewById(R.id.keyBack).setOnClickListener(v -> navBack());
         findViewById(R.id.keyRecents).setOnClickListener(v -> showRecents());
         findViewById(R.id.keyMoon).setOnClickListener(v -> { hideDrawer(); showSaver(true); });
@@ -418,6 +418,9 @@ public class MainActivity extends Activity {
             connectMedia();
             updateCamSession(); // Dash cam layout: bring the tile back
             car.start();
+            trips().watcher = MainActivity.this::tripChanged;
+            TripService.sync(MainActivity.this);
+            renderCar();
             MediaListener.attach(noteSink, sp.getBoolean("islandNotes", false));
             updateRam();
             if (Diag.on != null) Diag.log("life", "dashboard back on screen " + (t0 - resumedAt) + " ms after onResume; "
@@ -464,6 +467,7 @@ public class MainActivity extends Activity {
         stopLocation();
         disconnectMedia();
         car.stop();
+        trips().watcher = null;
         MediaListener.attach(null, false);
         hush();
     }
@@ -996,6 +1000,7 @@ public class MainActivity extends Activity {
         sp.edit().putBoolean("mph", !mph()).apply();
         unitTv.setText(unitName());
         renderSpeed(lastSpeed);
+        renderCar();
     }
 
     // ------------------------------------------------------------------ media
@@ -2432,13 +2437,76 @@ public class MainActivity extends Activity {
     static final int[] TILE_KEYS = {CarCodec.FUEL, CarCodec.FUEL_L, CarCodec.VOLT, CarCodec.OUTSIDE, CarCodec.COOLANT, CarCodec.RPM};
     static final String[] TILE_UNITS = {"%", "L", "V", "°C", "°C", "rpm"};
 
+    // ---- trips and car care
+
+    int cardPage = Pages.CAR;                  // what a tap on the car card opens
+
+    TripLog trips() { return TripService.log(this); }
+
+    boolean tripsOn() { return sp.getBoolean("trips", false); }
+
+    void tripChanged() {                       // at most every 5 s while a trip is on
+        if (!car.live) renderCar();
+        pages.tripChanged();
+    }
+
+    /** A distance in the owner's units, as {number, unit}. */
+    String[] far(double metres) {
+        double d = metres / (mph() ? 1609.344 : 1000);
+        return new String[]{String.format(Locale.US, d < 100 ? "%.1f" : "%,.0f", d), mph() ? "mi" : "km"};
+    }
+
+    String farText(double metres) { String[] f = far(metres); return f[0] + " " + f[1]; }
+
+    static String lasted(long ms) {
+        long m = Math.round(ms / 60_000.0);
+        return m < 60 ? m + " min" : m / 60 + " h " + m % 60 + " min";
+    }
+
+    /** "Oil and filter due in 300 km", or null when nothing is due soon. */
+    String serviceDue() {
+        long now = System.currentTimeMillis();
+        TripLog.Job j = trips().due(now);
+        return j == null ? null : j.name + " " + jobDue(j, now, true);
+    }
+
+    /** @param brief only the limit that is near, for the one line on the dashboard */
+    String jobDue(TripLog.Job j, long now, boolean brief) {
+        double km = trips().odo() < 0 ? Double.NaN : j.kmLeft(trips().odo()), days = j.daysLeft(now);
+        if (km <= 0 || days <= 0) return "is overdue";
+        if (brief && km <= 500) days = Double.NaN;
+        else if (brief && days <= 14) km = Double.NaN;
+        StringBuilder b = new StringBuilder("due in ");
+        if (!Double.isNaN(km)) b.append(farText(Math.rint(km / 10) * 10_000).replace(".0 ", " "));
+        if (!Double.isNaN(km) && !Double.isNaN(days)) b.append(" or ");
+        if (!Double.isNaN(days)) b.append(days < 60 ? Math.round(days) + " days" : Math.round(days / 30.4) + " months");
+        return Double.isNaN(km) && Double.isNaN(days) ? "needs an odometer reading" : b.toString();
+    }
+
+    private void tile(int t, String num, String unit, String name) {
+        setT(tileNum[t], num);
+        setT(tileUnit[t], unit);
+        setT(tileName[t], name);
+        tileNum[t].setTextColor(look.text);
+        tileUnit[t].setTextColor(look.text2);
+        tileName[t].setTextColor(look.text2);
+    }
+
     /** The car card and the island's door warning. Runs only when a reading changed. */
     void renderCar() {
         if (look == null || carLine == null || car == null) return;
         String open = car.live ? openDoors() : null;
         int col = look.text;
-        String line, note = null;
-        if (car.source() == CarLink.OFF && !car.finding) {
+        String line, note = null, due = serviceDue();
+        TripLog.Trip trip = null;
+        int page = Pages.CAR;
+        if (!car.live && !car.finding && tripsOn()) {      // nothing from the car: the card shows the trip
+            TripLog l = trips();
+            trip = l.cur != null && l.cur.m >= TripLog.MIN_M ? l.cur : l.trips.isEmpty() ? null : l.trips.get(l.trips.size() - 1);
+            page = Pages.TRIPS;
+            line = trip == null ? "No trips yet" : trip == l.cur ? "This trip" : "Last trip";
+            if (trip == null) note = "Drive off and it starts counting by itself";
+        } else if (car.source() == CarLink.OFF && !car.finding) {
             line = "Connect to your car";
             note = "Doors, fuel, battery and outside temperature, from a CAN box or an OBD-II plug";
         } else if (!car.live) {
@@ -2452,17 +2520,25 @@ public class MainActivity extends Activity {
             line = open;
             col = look.warn;
         }
+        if (due != null && col != look.warn && !car.finding && (car.live || trip != null)) {   // an open door comes first
+            line = due;
+            col = look.warn;
+            page = Pages.CARE;
+        }
+        cardPage = page;
         int t = 0;
+        if (trip != null) {
+            String[] f = far(trip.m);
+            long min = Math.round((trip.end - trip.start) / 60_000.0);
+            tile(0, f[0], f[1], "Distance");
+            tile(1, min < 60 ? "" + min : min / 60 + ":" + (min % 60 < 10 ? "0" : "") + min % 60, min < 60 ? "min" : "h", "Time");
+            tile(2, "" + Math.round(trip.avg() * (mph() ? 2.23694f : 3.6f)), unitName(), "Average");
+            t = 3;
+        }
         if (car.live) for (int i = 0; i < TILE_KEYS.length && t < 3; i++) {
             String v = carValue(TILE_KEYS[i], car.values.get(TILE_KEYS[i]));
             if (v == null || (TILE_KEYS[i] == CarCodec.FUEL_L && car.values.known(CarCodec.FUEL))) continue;
-            setT(tileNum[t], v);
-            setT(tileUnit[t], TILE_UNITS[i]);
-            setT(tileName[t], CarCodec.NAMES[TILE_KEYS[i]]);
-            tileNum[t].setTextColor(look.text);
-            tileUnit[t].setTextColor(look.text2);
-            tileName[t].setTextColor(look.text2);
-            t++;
+            tile(t++, v, TILE_UNITS[i], CarCodec.NAMES[TILE_KEYS[i]]);
         }
         if (t == 0 && car.live && note == null) note = "Nothing else read yet";
         for (int i = 0; i < 3; i++) ((View) tileName[i].getParent()).setVisibility(i < t ? View.VISIBLE : View.INVISIBLE);

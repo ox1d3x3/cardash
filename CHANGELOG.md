@@ -3,6 +3,17 @@
 All notable changes to CarDash. Versions follow `MAJOR.MINOR[.PATCH]`; pre-releases are tagged
 `vX.Y-betaN`. Each `## vX.Y` section below becomes the notes of the matching GitHub release.
 
+## v4.1 — not released yet
+
+### Added
+- **Trips** (off until you turn it on in *Settings → Driving → Trips*): distance, time, average and top
+  speed of every drive, with totals for today, 7 and 30 days. It keeps counting while maps or music is
+  in front. The route is not kept, and nothing leaves the unit.
+- **Where the car stands**: a code to scan with your phone, so you can find your way back to the car.
+- **Car care**: fill-ups give you fuel use and cost per trip; service reminders go by distance, by
+  months, or both. When something is due, the car card says so.
+- The car card shows your trip when no car data is connected.
+
 ## v4.0 — 2026-12-31
 
 A new dashboard. Your settings, plate, badge and apps carry over.

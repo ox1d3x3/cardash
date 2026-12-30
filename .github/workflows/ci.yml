@@ -28,11 +28,13 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Check the car data reader
+      - name: Check the car data reader and the trip log
         run: |
           mkdir -p /tmp/check
           javac -d /tmp/check app/src/main/java/xyz/ox1de/cardash/CarCodec.java tools/CarCodecCheck.java
           java -cp /tmp/check xyz.ox1de.cardash.CarCodecCheck
+          javac -d /tmp/check app/src/main/java/xyz/ox1de/cardash/{TripLog,Qr}.java tools/TripLogCheck.java
+          java -cp /tmp/check xyz.ox1de.cardash.TripLogCheck
 
       - uses: gradle/actions/setup-gradle@v4
         with:

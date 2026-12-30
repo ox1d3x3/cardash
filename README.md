@@ -62,6 +62,8 @@ no third-party libraries, an APK under 0.5 MB, and zero frames drawn when nothin
   allow it, calls, messages and turns.
 - **Car data** from a CAN box or an OBD-II Bluetooth plug, for any car: CarDash looks for it and
   works out the type by itself. See [Car data](#car-data).
+- **Trips and car care**: distance, time and fuel cost of each drive, service reminders, and a code that
+  puts the parked car's place on your phone.
 - **Performance page**: CarDash rates the head unit, picks settings it can hold, and warns you before
   you turn on something heavy.
 - **Live car on the road**: a glossy car that drives with your GPS speed, in a **top-down** or
@@ -557,6 +559,7 @@ app/src/main/java/xyz/ox1de/cardash/
 ├── IslandView.java       the island
 ├── Unit.java             rates the head unit and what each feature costs
 ├── CarLink.java          finds and reads a CAN box or OBD-II plug
+├── TripLog.java, TripService.java, Qr.java   trips, fuel, service reminders, parking code
 ├── CarCodec.java         CAN box frames, box types, OBD-II decoding
 ├── DriveView.java        speed-driven road, top-down car and chase cam; frame scheduling
 ├── Pace.java            60 / 30 fps pacing for long animations, measured per unit
@@ -579,6 +582,7 @@ app/src/main/java/xyz/ox1de/cardash/
 tools/
 ├── build-local.sh        SDK-free build (aapt2, D8, apksig)
 ├── CarCodecCheck.java    checks for the car data reader (run by CI)
+├── TripLogCheck.java     checks for the trip log (run by CI)
 ├── version.sh            tag → versionName / versionCode
 ├── cargen.py             top-down car art generator
 └── rearart/              chase-cam car art pipeline
