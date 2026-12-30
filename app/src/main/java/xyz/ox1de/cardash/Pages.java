@@ -33,7 +33,7 @@ import java.util.Locale;
  */
 final class Pages {
 
-    static final int NONE = -1, SETTINGS = 0, PERF = 1, CAR = 2, RAW = 3, TRIPS = 4, CARE = 5, HEALTH = 6, RULES = 7, RULE = 8;
+    static final int NONE = -1, SETTINGS = 0, PERF = 1, CAR = 2, RAW = 3, TRIPS = 4, CARE = 5, HEALTH = 6, RULES = 7, RULE = 8, VOICE = 9;
 
     final MainActivity a;
     final List<Integer> stack = new ArrayList<>();
@@ -145,7 +145,7 @@ final class Pages {
         b.setContentDescription(stack.size() > 1 ? "Back" : "Close");
         b.setOnClickListener(v -> back());
         head.addView(b, new LinearLayout.LayoutParams(k(66), k(66)));
-        TextView t = text(new String[]{"Settings", "Performance", "Car data", "Raw data", "Trips", "Car care", "Car health", "Routines", "Routine"}[top()], 30, L.text, true);
+        TextView t = text(new String[]{"Settings", "Performance", "Car data", "Raw data", "Trips", "Car care", "Car health", "Routines", "Routine", "Voice control"}[top()], 30, L.text, true);
         t.setPadding(k(8), 0, 0, 0);
         head.addView(t);
         LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(MATCH, k(66));
@@ -158,7 +158,7 @@ final class Pages {
         bl.topMargin = k(10);
         root.addView(body, bl);
 
-        View left = top() == SETTINGS ? sections() : top() == PERF ? unitCard() : top() == TRIPS ? tripCard() : top() == CARE ? careCard() : top() == HEALTH ? healthCard() : top() == RULES ? rulesCard() : top() == RULE ? ruleCard() : carCard();
+        View left = top() == SETTINGS ? sections() : top() == PERF ? unitCard() : top() == TRIPS ? tripCard() : top() == CARE ? careCard() : top() == HEALTH ? healthCard() : top() == RULES ? rulesCard() : top() == RULE ? ruleCard() : top() == VOICE ? voiceCard() : carCard();
         LinearLayout.LayoutParams ll = a.port ? new LinearLayout.LayoutParams(MATCH, WRAP) : new LinearLayout.LayoutParams(k(top() == SETTINGS ? 300 : 420), MATCH);
         body.addView(left, ll);
         listScroll = new ScrollView(a);
@@ -180,6 +180,7 @@ final class Pages {
             case HEALTH: healthRows(); break;
             case RULES: rulesRows(); break;
             case RULE: ruleRows(); break;
+            case VOICE: voiceRows(); break;
             default: rawRows(); break;
         }
         FrameLayout.LayoutParams fl = new FrameLayout.LayoutParams(MATCH, MATCH);
@@ -329,6 +330,7 @@ final class Pages {
                 row("Car care", due != null ? due : "Fuel cost and service reminders", due != null ? a.look.warn : a.look.text2, () -> open(CARE));
                 int rn = a.routines().rules.size();
                 row("Routines", rn == 0 ? "Such as: when I start the car, open maps and play music" : rn == 1 ? "1 routine" : rn + " routines", () -> open(RULES));
+                row("Voice control", a.sp.getBoolean("voiceKey", false) ? "On" : "Off. A microphone key on the app rail", () -> open(VOICE));
                 String bad = a.faultLine();
                 row("Car health", bad != null ? bad : a.car.report != null ? "No faults stored" : "Fault codes in plain words. Needs an OBD-II plug", bad != null ? a.look.warn : a.look.text2, () -> open(HEALTH));
                 row("Car data", a.car.live ? "Connected" : a.car.source() == CarLink.OFF ? "Not set up" : a.car.state, () -> open(CAR));
@@ -1228,5 +1230,31 @@ final class Pages {
             });
             else put.accept(new Routines.Act(w, ""));
         }).setNegativeButton("Cancel", null).show();
+    }
+
+    // ------------------------------------------------------------------ voice control
+
+    private View voiceCard() {
+        LinearLayout c = card();
+        boolean can = a.canHear();
+        c.addView(text(can ? "This unit can listen" : "No speech service here", 26, can ? a.look.text : a.look.warn, true));
+        TextView t = text(can ? "Tap the microphone on the app rail, then say one sentence in English."
+                : "CarDash uses the unit's own speech service, and this unit doesn't have one. A speech app from its app store may add it.", 19, a.look.text2, false);
+        t.setPadding(0, k(12), 0, 0);
+        c.addView(t);
+        c.addView(new View(a), lp(1, a.port ? k(16) : 0, a.port ? 0 : 1f));
+        c.addView(can ? button("Try it", true, a::talk) : button("Look for a speech app", true, () -> {
+            if (!a.tryStart(new Intent(Intent.ACTION_VIEW, Uri.parse("market://search?q=speech%20recognition&c=apps")))) a.toast("This unit has no app store");
+        }), new LinearLayout.LayoutParams(MATCH, k(64)));
+        return c;
+    }
+
+    private void voiceRows() {
+        toggle("Microphone key on the app rail", "Listens only after you tap it, for one sentence", a.look.text2, a.sp.getBoolean("voiceKey", false), a::setVoiceKey);
+        row("Music", "\u201cPlay music\u201d, \u201cnext song\u201d, \u201cturn it up\u201d, \u201cset the volume to 40\u201d", null);
+        row("Getting there", "\u201cTake me home\u201d, \u201cnavigate to\u201d and an address", null);
+        row("Apps and phone", "\u201cOpen\u201d and the app's name, \u201ccall\u201d and a number, \u201cread my message\u201d", null);
+        row("Your car", "\u201cIs a door open?\u201d, \u201chow much fuel is left?\u201d, \u201chow far have I driven?\u201d", null);
+        row("Internet and privacy", "The speech service may send your voice to its maker, unless it works offline. CarDash keeps no words", null);
     }
 }

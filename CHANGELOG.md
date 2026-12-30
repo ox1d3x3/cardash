@@ -19,6 +19,10 @@ All notable changes to CarDash. Versions follow `MAJOR.MINOR[.PATCH]`; pre-relea
   can open an app, play or pause music, set the volume, start the screensaver, show the dashboard or
   say something. Each can be limited to times and days.
 - **Heat and battery warnings** on the island: engine too hot, battery not charging, battery low.
+- **Voice control** (off until you turn it on in *Settings → Driving → Voice control*): tap the
+  microphone on the app rail and say one sentence in English, for music, volume, directions, opening an
+  app, calling a number, or asking about the time, speed, fuel, doors, faults or your trip. It uses the
+  unit's own speech service, so it needs one installed. Nothing listens before you tap.
 
 ## v4.0 — 2026-12-31
 

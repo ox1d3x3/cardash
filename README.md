@@ -68,6 +68,8 @@ no third-party libraries, an APK under 0.5 MB, and zero frames drawn when nothin
   gets too hot or the battery isn't charging.
 - **Routines**: "when I start the car on weekday mornings, play music and open maps". On Android 10 and
   newer, apps can only be opened this way while the dashboard is in front.
+- **Voice control**: tap the microphone and say "play music", "take me to the airport" or "is a door open?".
+  Off by default. It needs a speech service on the unit, and that service may use the internet.
 - **Performance page**: CarDash rates the head unit, picks settings it can hold, and warns you before
   you turn on something heavy.
 - **Live car on the road**: a glossy car that drives with your GPS speed, in a **top-down** or
@@ -566,6 +568,7 @@ app/src/main/java/xyz/ox1de/cardash/
 ├── TripLog.java, TripService.java, Qr.java   trips, fuel, service reminders, parking code
 ├── Health.java           fault codes in plain words, heat and battery watch
 ├── Routines.java         the owner's rules and when they are due
+├── Voice.java            turns a spoken sentence into an order
 ├── CarCodec.java         CAN box frames, box types, OBD-II decoding
 ├── DriveView.java        speed-driven road, top-down car and chase cam; frame scheduling
 ├── Pace.java            60 / 30 fps pacing for long animations, measured per unit
@@ -591,6 +594,7 @@ tools/
 ├── TripLogCheck.java     checks for the trip log (run by CI)
 ├── HealthCheck.java      checks for fault codes and warnings (run by CI)
 ├── RoutinesCheck.java    checks for routines (run by CI)
+├── VoiceCheck.java       checks for voice orders (run by CI)
 ├── version.sh            tag → versionName / versionCode
 ├── cargen.py             top-down car art generator
 └── rearart/              chase-cam car art pipeline

@@ -450,6 +450,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        hushVoice();
         resumed = false;
         Diag.log("life", "onPause (another app or the screen took over)");
         drive.setActive(false);
@@ -546,11 +547,12 @@ public class MainActivity extends Activity {
             if (ok) startRear(); else if (camOpen && camRearOn) setCamStatus("Camera access was refused, so the rear view can't be shown.");
             return;
         }
+        if (code == REQ_MIC) { if (res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED) setVoiceKey(true); return; }
         if (code == REQ_BT) { if (res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED) car.find(); return; }
         if (resumed) startLocation();
     }
 
-    static final int REQ_BT = 61;
+    static final int REQ_BT = 61, REQ_MIC = 62;
 
     // ------------------------------------------------------------------ layout
 
@@ -1923,6 +1925,7 @@ public class MainActivity extends Activity {
             b.setOnLongClickListener(v -> { pickDock(slot); return true; });
             keys.add(b);
         }
+        if (sp.getBoolean("voiceKey", false)) keys.add(sysKey(R.drawable.ic_mic, "Voice control", v -> { if (drawerOpen) hideDrawer(); talk(); }, null));
         keys.add(sysKey(R.drawable.ic_cam, "Dash cam", v -> { if (drawerOpen) hideDrawer(); openCam(); }, v -> { showCamSettings(); return true; }));
         allBtn = sysKey(R.drawable.ic_grid, "All apps", v -> { if (drawerOpen) hideDrawer(); else showDrawer(); }, v -> { addDockApp(); return true; });
         dockForDrawer(drawerOpen);
@@ -2262,6 +2265,7 @@ public class MainActivity extends Activity {
         @Override public void islandNext() { skip(true); }
         @Override public void islandOpenPlayer() { openPlayer(); }
         @Override public void islandClock() { if (drawerOpen) hideDrawer(); pages.close(); showSaver(true); }
+        @Override public void islandHush() { hushVoice(); }
         @Override public void islandOpenHealth() { warnSeen = watch.now; watchCar(); pages.open(Pages.HEALTH); }
         @Override public void islandOpenCar() { pages.open(Pages.CAR); }
         @Override public void islandOpenNav() { fire(navOpen); }
@@ -2560,6 +2564,199 @@ public class MainActivity extends Activity {
     }
 
     private void comeBack() { startSafe(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+
+    // ---- voice control: a tap, one sentence, done. The unit's own speech service does the listening.
+
+    private android.speech.SpeechRecognizer ear;
+    private android.media.AudioFocusRequest earFocus;
+    private final Runnable askOver = () -> island.setAsk(null, null);
+    private final Runnable earLimit = () -> { if (ear != null) answer("I didn't hear anything", "Tap the microphone and try again", false); };
+
+    boolean canHear() { return android.speech.SpeechRecognizer.isRecognitionAvailable(this); }
+
+    void setVoiceKey(boolean on) {
+        if (on && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC);
+            return;
+        }
+        sp.edit().putBoolean("voiceKey", on).apply();
+        buildDock();
+    }
+
+    void talk() {
+        if (ear != null) { hushVoice(); return; }
+        if (!canHear()) { answer("This unit has no speech service", "See Voice control in Settings", false); return; }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC);
+            return;
+        }
+        pages.close();
+        ui.removeCallbacks(askOver);
+        if (voice != null) voice.stop();
+        earFocus = new android.media.AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE).build();
+        am.requestAudioFocus(earFocus);
+        island.setAsk("Listening", "Say \u201cplay music\u201d or \u201ctake me home\u201d");
+        try {
+            ear = android.speech.SpeechRecognizer.createSpeechRecognizer(this);
+            ear.setRecognitionListener(new Ear());
+            String lang = Locale.getDefault().getLanguage().equals("en") ? Locale.getDefault().toLanguageTag() : "en-US";
+            ear.startListening(new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, lang)
+                    .putExtra(android.speech.RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName())
+                    .putExtra(android.speech.RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                    .putExtra(android.speech.RecognizerIntent.EXTRA_PREFER_OFFLINE, cm.getActiveNetwork() == null)
+                    .putExtra(android.speech.RecognizerIntent.EXTRA_MAX_RESULTS, 4));
+            ui.postDelayed(earLimit, 15_000);
+        } catch (RuntimeException e) {
+            Diag.log("voice", "didn't start: " + e);
+            answer("The speech service didn't start", "Try again, or check it in Android settings", false);
+        }
+    }
+
+    /** Lets go of the microphone and gives the music back. */
+    private void earOff() {
+        ui.removeCallbacks(earLimit);
+        if (ear != null) { try { ear.cancel(); ear.destroy(); } catch (RuntimeException ignored) { } ear = null; }
+        if (earFocus != null) { am.abandonAudioFocusRequest(earFocus); earFocus = null; }
+    }
+
+    void hushVoice() {
+        earOff();
+        ui.removeCallbacks(askOver);
+        if (island != null) island.setAsk(null, null);
+    }
+
+    private void answer(String text, String hint, boolean aloud) {
+        earOff();
+        island.setAsk(text, hint);
+        ui.removeCallbacks(askOver);
+        ui.postDelayed(askOver, 4500);
+        if (aloud) readAloud("", text);
+    }
+
+    private class Ear implements android.speech.RecognitionListener {
+        private List<String> words(Bundle b) {
+            List<String> l = b == null ? null : b.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION);
+            return l == null ? new ArrayList<>() : l;
+        }
+        @Override public void onPartialResults(Bundle b) {
+            List<String> l = words(b);
+            if (ear != null && !l.isEmpty() && l.get(0) != null && !l.get(0).isEmpty()) island.setAsk(l.get(0), "Listening");
+        }
+        @Override public void onResults(Bundle b) { if (ear != null) heard(words(b)); }
+        @Override public void onError(int e) {
+            if (ear == null) return;
+            Diag.log("voice", "error " + e);
+            boolean net = e == android.speech.SpeechRecognizer.ERROR_NETWORK || e == android.speech.SpeechRecognizer.ERROR_NETWORK_TIMEOUT || e == android.speech.SpeechRecognizer.ERROR_SERVER;
+            boolean quiet = e == android.speech.SpeechRecognizer.ERROR_NO_MATCH || e == android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT;
+            answer(net ? "Speech needs internet here" : quiet ? "I didn't catch that" : "The speech service had a problem",
+                    net ? "Or download English for offline use in the speech app" : "Tap the microphone and try again", false);
+        }
+        @Override public void onReadyForSpeech(Bundle b) { }
+        @Override public void onBeginningOfSpeech() { }
+        @Override public void onRmsChanged(float v) { }
+        @Override public void onBufferReceived(byte[] b) { }
+        @Override public void onEndOfSpeech() { }
+        @Override public void onEvent(int t, Bundle b) { }
+    }
+
+    void heard(List<String> guesses) {
+        Voice.Order o = Voice.of(guesses);
+        Diag.log("voice", "order " + o.what);              // never the words
+        int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+        String said = guesses.isEmpty() ? "" : guesses.get(0);
+        switch (o.what) {
+            case Voice.PLAY: answer("Playing", said, false); act(new Routines.Act(Routines.PLAY, "")); break;
+            case Voice.PAUSE: answer("Paused", said, false); act(new Routines.Act(Routines.PAUSE, "")); break;
+            case Voice.NEXT: answer("Next song", said, false); skip(true); break;
+            case Voice.PREVIOUS: answer("Previous song", said, false); skip(false); break;
+            case Voice.PLAY_THIS: {
+                answer("Looking for " + o.arg, player() == null ? said : "In " + labelOf(player()), false);
+                Intent i = new Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
+                        .putExtra(android.provider.MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
+                        .putExtra(android.app.SearchManager.QUERY, o.arg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                if (player() != null && tryStart(new Intent(i).setPackage(player()))) break;
+                if (!tryStart(i)) answer("Your player can't search by voice", "Try \u201cplay music\u201d", false);
+                break;
+            }
+            case Voice.LOUDER: case Voice.SOFTER: {
+                int v = Math.max(0, Math.min(max, am.getStreamVolume(AudioManager.STREAM_MUSIC) + (o.what == Voice.LOUDER ? 1 : -1) * Math.max(1, max / 8)));
+                answer(o.what == Voice.LOUDER ? "Louder" : "Softer", said, false);
+                act(new Routines.Act(Routines.VOLUME, "" + Math.round(v * 100f / max)));
+                break;
+            }
+            case Voice.VOLUME: answer("Volume " + o.arg + "%", said, false); act(new Routines.Act(Routines.VOLUME, o.arg)); break;
+            case Voice.MUTE: answer("Sound switched", said, false); am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_TOGGLE_MUTE, 0); break;
+            case Voice.GO: {
+                answer("Finding the way", o.arg, false);
+                String q = Uri.encode(o.arg);
+                if (!tryStart(new Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=" + q)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        && !tryStart(new Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + q)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)))
+                    answer("No maps app took that", "Install one, then try again", false);
+                break;
+            }
+            case Voice.CALL: {
+                String n = o.arg.replaceAll("[^0-9+*#]", "");
+                if (n.length() >= 3 && !o.arg.matches(".*[a-z].*")) {
+                    answer("Ready to call " + o.arg, "Press call on the next screen", false);
+                    if (tryStart(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(n))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))) break;
+                }
+                if (phonePkg == null) { answer("No phone app found", "Pick one for the app rail first", false); break; }
+                answer("Opening the phone", "CarDash can't see your contacts, so pick the name there", false);
+                launch(phonePkg);
+                break;
+            }
+            case Voice.OPEN: {
+                List<String> names = new ArrayList<>();
+                for (AppEntry e : apps) names.add(e.label);
+                int i = Voice.app(o.arg, names);
+                if (i < 0) { answer("I can't find " + o.arg, "Say the name as it is under the icon", false); break; }
+                answer("Opening " + names.get(i), said, false);
+                launch(apps.get(i).pkg);
+                break;
+            }
+            case Voice.HOME: hushVoice(); if (drawerOpen) hideDrawer(); break;
+            case Voice.SAVER: hushVoice(); showSaver(true); break;
+            case Voice.CAMERA: hushVoice(); openCam(); break;
+            case Voice.SETTINGS: hushVoice(); showSettings(); break;
+            case Voice.APPS: hushVoice(); showDrawer(); break;
+            case Voice.STOP: hushVoice(); break;
+            case Voice.READ:
+                if (msgFrom == null) { answer("No new message", sp.getBoolean("islandNotes", false) ? said : "Turn on Calls, messages and turns in Settings", false); break; }
+                hushVoice();
+                readAloud(msgFrom, msgText);
+                break;
+            case Voice.TIME: answer("It's " + clockTv.getText(), said, true); break;
+            case Voice.SPEED:
+                answer(lastSpeed < 0 ? "No GPS yet" : Math.round(lastSpeed * (mph() ? 2.23694f : 3.6f)) + (mph() ? " miles" : " kilometres") + " an hour", said, true);
+                break;
+            case Voice.FUEL: {
+                String v = car.live ? carValue(CarCodec.FUEL, car.values.get(CarCodec.FUEL)) : null;
+                String l = car.live ? carValue(CarCodec.FUEL_L, car.values.get(CarCodec.FUEL_L)) : null;
+                answer(v != null ? "The tank is " + v + " percent full" : l != null ? l + " litres left" : "I can't read the fuel level", v == null && l == null ? "It needs car data" : said, true);
+                break;
+            }
+            case Voice.DOORS: {
+                String d = car.live ? openDoors() : null;
+                answer(d == null ? "I can't read the doors" : d.isEmpty() ? "All doors are closed" : d, d == null ? "It needs car data" : said, true);
+                break;
+            }
+            case Voice.FAULTS: {
+                String f = watch.now != Health.FINE ? Health.TITLE[watch.now] : faultLine();
+                answer(f != null ? f : car.report != null ? "The car reports no faults" : "I can't read faults", f == null && car.report == null ? "It needs an OBD-II plug" : said, true);
+                if (f != null) pages.open(Pages.HEALTH);
+                break;
+            }
+            case Voice.TRIP: {
+                TripLog l = trips();
+                TripLog.Trip t = l.cur != null ? l.cur : l.trips.isEmpty() ? null : l.trips.get(l.trips.size() - 1);
+                answer(t == null || !tripsOn() ? "No trip to tell you about" : farText(t.m) + " in " + lasted(t.end - t.start), tripsOn() ? said : "Turn trips on in Settings", true);
+                break;
+            }
+            default: answer("I didn't understand that", said.isEmpty() ? "Tap the microphone and try again" : "I heard: " + said, false); break;
+        }
+    }
 
     // ---- car health
 
