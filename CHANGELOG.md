@@ -3,6 +3,16 @@
 All notable changes to CarDash. Versions follow `MAJOR.MINOR[.PATCH]`; pre-releases are tagged
 `vX.Y-betaN`. Each `## vX.Y` section below becomes the notes of the matching GitHub release.
 
+## v4.2 — not released yet
+
+### Added
+- **Your own dashboard** (*Settings → Look → Your dashboard*, or hold a card or the speed): choose up to
+  three cards from music, car, trip and clock, drag them into order, or have no cards and just the road.
+- **Speedometer styles**: just the number, a ring round it, or a bar under it. The ring and bar mark
+  your speed alert.
+- **Saved dashboards**: up to five, such as one for work and one for day trips. Routines can switch
+  between them, and so can your voice ("use the work layout").
+
 ## v4.1 — 2026-12-31
 
 This release also brings everything listed under v4.0 below: the new look, the island, car data for any

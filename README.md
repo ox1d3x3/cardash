@@ -66,6 +66,8 @@ no third-party libraries, an APK under 0.5 MB, and zero frames drawn when nothin
   puts the parked car's place on your phone.
 - **Car health**: fault codes in plain words from an OBD-II plug, and a warning on the island if the engine
   gets too hot or the battery isn't charging.
+- **Your own dashboard**: choose the cards and drag them into order, pick a speedometer, and save up to
+  five dashboards to switch between.
 - **Routines**: "when I start the car on weekday mornings, play music and open maps". On Android 10 and
   newer, apps can only be opened this way while the dashboard is in front.
 - **Voice control**: tap the microphone and say "play music", "take me to the airport" or "is a door open?".
@@ -569,10 +571,18 @@ app/src/main/java/xyz/ox1de/cardash/
 ├── Health.java           fault codes in plain words, heat and battery watch
 ├── Routines.java         the owner's rules and when they are due
 ├── Voice.java            turns a spoken sentence into an order
+├── Board.java            a saved dashboard: cards, order, speedometer
+├── BoardView.java        the picture of it that you drag cards in
+├── Gauge.java            the ring or bar with the speed
+├── InfoCard.java         a dashboard card with a line and three figures
 ├── CarCodec.java         CAN box frames, box types, OBD-II decoding
 ├── DriveView.java        speed-driven road, top-down car and chase cam; frame scheduling
 ├── Pace.java            60 / 30 fps pacing for long animations, measured per unit
 ├── RearScene.java        chase-cam road, buildings and sky (sun, moon, stars, clouds)
+├── Board.java            a saved dashboard: cards, order, speedometer
+├── BoardView.java        the picture of it that you drag cards in
+├── Gauge.java            the ring or bar with the speed
+├── InfoCard.java         a dashboard card with a line and three figures
 ├── CarArt.java           car rendering on a background thread, tinting, number plate
 ├── ClockView.java        screensaver clock and parked car
 ├── ClockDream.java       Android system screensaver ("CarDash Clock")
@@ -590,6 +600,7 @@ app/src/main/java/xyz/ox1de/cardash/
 └── Look.java, Anim.java, Sun.java, Swipe.java, …   theme palettes, motion, sunrise / sunset, gestures
 tools/
 ├── build-local.sh        SDK-free build (aapt2, D8, apksig)
+├── BoardCheck.java       checks for saved dashboards (run by CI)
 ├── CarCodecCheck.java    checks for the car data reader (run by CI)
 ├── TripLogCheck.java     checks for the trip log (run by CI)
 ├── HealthCheck.java      checks for fault codes and warnings (run by CI)

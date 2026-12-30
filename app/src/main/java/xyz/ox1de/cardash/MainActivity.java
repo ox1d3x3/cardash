@@ -264,6 +264,15 @@ public class MainActivity extends Activity {
         greetLabel = findViewById(R.id.greetLabel);
         greetName = findViewById(R.id.greetName);
         widgetCard = findViewById(R.id.widgetCard);
+        boards = Board.load(sp.getString("boards", null), sp.getBoolean("carCard", true));
+        tripBox = new InfoCard(this);
+        clockBox = new InfoCard(this);
+        rightCol.addView(tripBox);
+        rightCol.addView(clockBox);
+        for (View v : new View[]{tripBox, clockBox, carCard}) v.setOnLongClickListener(x -> { pages.open(Pages.BOARD); return true; });
+        tripBox.setOnClickListener(v -> pages.open(Pages.TRIPS));
+        clockBox.setOnClickListener(v -> showSaver(true));
+        speedBox.setOnLongClickListener(v -> { pages.open(Pages.BOARD); return true; });
         applyOrientation(getResources().getConfiguration());
         refreshTheme(true); // before the first frame, so there is never a wrong-theme flash
         drive.welcome();    // car fades in, lamps flash once
@@ -309,6 +318,8 @@ public class MainActivity extends Activity {
         restoreWidget();
         Anim.press(speedBox, 0.95f);
         Anim.press(carCard, 0.97f);
+        Anim.press(tripBox, 0.97f);
+        Anim.press(clockBox, 0.97f);
         carCard.setOnClickListener(v -> pages.open(cardPage));
         findViewById(R.id.keyBack).setOnClickListener(v -> navBack());
         findViewById(R.id.keyRecents).setOnClickListener(v -> showRecents());
@@ -580,12 +591,16 @@ public class MainActivity extends Activity {
      */
     void sizeDash(int sw, int sh) {
         boolean dash = dashLayout();
+        Board bd = board();
+        int shown = dash ? 1 : bd.cards.size();
+        boolean road = shown == 0;                 // no cards at all: the road takes their room
+        tight = dash || bd.has(Board.MUSIC) && shown > 2;
         final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT, WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
         int cards = dk(dash ? 560 : 398), rail = dk(92), gap = dk(18), edge = dk(20), top = dk(70);
 
         FrameLayout.LayoutParams box = (FrameLayout.LayoutParams) carBox.getLayoutParams();
-        box.width = port ? MATCH : sw - cards - gap - rail - edge + dk(28);
-        box.height = port ? Math.round(sh * 0.45f) : MATCH;
+        box.width = port ? MATCH : road ? sw - rail - edge : sw - cards - gap - rail - edge + dk(28);
+        box.height = port ? Math.round(sh * (road ? 0.86f : 0.45f)) : MATCH;
         carBox.setLayoutParams(box);
         drive.setFadeBottom(port);
         padScene();
@@ -598,6 +613,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams b = port ? new LinearLayout.LayoutParams(MATCH, 0, 58f) : new LinearLayout.LayoutParams(cards, MATCH);
         b.topMargin = port ? dk(16) : top;
         rightCol.setLayoutParams(b);
+        vis(rightCol, !road);
         LinearLayout.LayoutParams d = port ? new LinearLayout.LayoutParams(MATCH, rail) : new LinearLayout.LayoutParams(rail, MATCH);
         d.topMargin = port ? dk(16) : top;
         d.leftMargin = port ? 0 : gap;
@@ -611,8 +627,18 @@ public class MainActivity extends Activity {
         dateBox.setLayoutParams(dt);
 
         // fixed widths for text that changes while driving: a new number is a redraw, never a layout pass
-        px(speedTv, dk(port ? 128 : 148));
+        boolean ring = bd.speed == Board.RING;
+        px(speedTv, dk(ring ? 104 : port ? 128 : 148));
         speedTv.getLayoutParams().width = (int) Math.ceil(speedTv.getPaint().measureText("888")) + dk(4);
+        speedTv.setGravity(ring ? Gravity.CENTER_HORIZONTAL : Gravity.START);
+        ((LinearLayout) speedBox).setGravity(ring ? Gravity.CENTER : Gravity.START);
+        speedBox.getLayoutParams().width = ring ? dk(232) : bd.speed == Board.BAR ? dk(260) : WRAP;
+        speedBox.getLayoutParams().height = ring ? dk(232) : WRAP;
+        speedBox.setPadding(0, 0, 0, bd.speed == Board.BAR ? dk(30) : 0);
+        vis(headingTv, !ring);
+        gauge.style = bd.speed;
+        gauge.thick = dk(10);
+        gauge.invalidateSelf();
         // the numerals' font leaves tall empty bands above and below the digits: pull them in
         ((LinearLayout.LayoutParams) speedTv.getLayoutParams()).topMargin = -Math.round(speedTv.getTextSize() * 0.30f);
         ((LinearLayout.LayoutParams) findViewById(R.id.unitRow).getLayoutParams()).topMargin = -Math.round(speedTv.getTextSize() * 0.31f);
@@ -627,36 +653,120 @@ public class MainActivity extends Activity {
         greetNamePx = dk(52);
         fitGreetName();
 
-        int pd = dk(dash ? 20 : 24);
-        pad(mediaCard, pd, dk(dash ? 14 : 20), pd, dk(dash ? 10 : 14));
-        int art = dk(dash ? 92 : 148);
+        int pd = dk(tight ? 20 : 24);
+        pad(mediaCard, pd, dk(tight ? 14 : 20), pd, dk(tight ? 10 : 14));
+        int art = dk(tight ? 92 : 148);
         artIv.getLayoutParams().width = artIv.getLayoutParams().height = art;
-        appTv.setVisibility(dash ? View.GONE : View.VISIBLE);
-        findViewById(R.id.mTimes).setVisibility(dash ? View.GONE : View.VISIBLE);
+        appTv.setVisibility(tight ? View.GONE : View.VISIBLE);
+        findViewById(R.id.mTimes).setVisibility(tight ? View.GONE : View.VISIBLE);
         px(appTv, dk(17));
-        px(titleTv, dk(dash ? 25 : 28));
-        titleTv.setMaxLines(dash ? 1 : 2);
-        px(artistTv, dk(dash ? 19 : 21));
+        px(titleTv, dk(tight ? 25 : 28));
+        titleTv.setMaxLines(tight ? 1 : 2);
+        px(artistTv, dk(tight ? 19 : 21));
         px(posTv, dk(17));
         px(durTv, dk(17));
-        ((LinearLayout.LayoutParams) prog.getLayoutParams()).topMargin = dk(dash ? 12 : 18);
-        ((LinearLayout.LayoutParams) findViewById(R.id.mKeys).getLayoutParams()).topMargin = dk(dash ? 4 : 8);
+        ((LinearLayout.LayoutParams) prog.getLayoutParams()).topMargin = dk(tight ? 12 : 18);
+        ((LinearLayout.LayoutParams) findViewById(R.id.mKeys).getLayoutParams()).topMargin = dk(tight ? 4 : 8);
         volCard.getLayoutParams().height = dk(48);
         muteBtn.getLayoutParams().width = muteBtn.getLayoutParams().height = dk(48);
         ctlW = -1;
         sizeMediaButtons();
 
-        LinearLayout.LayoutParams cc = (LinearLayout.LayoutParams) carCard.getLayoutParams();
-        cc.height = dk(162);
-        cc.topMargin = dk(16);
-        carCard.setLayoutParams(cc);
         pad(carCard, dk(24), dk(8), dk(24), dk(8));
-        carCard.setVisibility(dash || !sp.getBoolean("carCard", true) ? View.GONE : View.VISIBLE);
+        tripBox.size(k);
+        clockBox.size(k);
+        px(clockBox.line, dk(62));
+        clockBox.line.setTypeface(getResources().getFont(R.font.num_light));
+        clockBox.line.setIncludeFontPadding(false);
+        px(clockBox.note, dk(20));
+        placeCards();
         px(carLine, dk(21));
         px(carNote, dk(17));
         buildCarTiles();
         placeVolume();
         content.requestLayout();
+    }
+
+    // ---- the owner's own dashboards: which cards, in which order, and the look of the speed
+
+    List<Board> boards;
+    InfoCard tripBox, clockBox;
+    boolean tight;                             // the music card has little room: its smaller form
+    final Gauge gauge = new Gauge();
+
+    Board board() { return boards.get(Math.max(0, Math.min(boards.size() - 1, sp.getInt("board", 0)))); }
+
+    /** Is this card on the screen? The dash cam layout has its own arrangement: the camera over the music. */
+    boolean shows(int card) { return dashLayout() ? card == Board.MUSIC : board().has(card); }
+
+    void saveBoards() {
+        sp.edit().putString("boards", Board.text(boards)).apply();
+        applyLayout();
+    }
+
+    /** @return false if there is no dashboard with that name */
+    boolean useBoard(int i) {
+        if (i < 0 || i >= boards.size()) return false;
+        sp.edit().putInt("board", i).apply();
+        Diag.log("ui", "dashboard " + (i + 1) + " of " + boards.size());
+        if (dashLayout()) setLayoutMode(0); else applyLayout();
+        return true;
+    }
+
+    private void placeCards() {
+        List<Integer> want = new ArrayList<>();
+        if (dashLayout()) want.add(Board.MUSIC); else want.addAll(board().cards);
+        boolean music = want.contains(Board.MUSIC);
+        List<View> order = new ArrayList<>();
+        for (int c : want) {
+            if (c != Board.MUSIC) { order.add(c == Board.CAR ? carCard : c == Board.TRIP ? tripBox : clockBox); continue; }
+            order.add(mediaCard);
+            order.add(widgetCard);
+            if (volCard.getParent() == rightCol) order.add(volCard);
+        }
+        for (View v : new View[]{mediaCard, widgetCard, carCard, tripBox, clockBox}) if (!order.contains(v)) order.add(v);
+        boolean same = rightCol.getChildCount() == order.size() + 1;
+        for (int i = 0; same && i < order.size(); i++) same = rightCol.getChildAt(i + 1) == order.get(i);     // 0 is the camera
+        if (!same) {
+            while (rightCol.getChildCount() > 1) rightCol.removeViewAt(1);
+            for (View v : order) rightCol.addView(v);
+        }
+        for (int c : new int[]{Board.CAR, Board.TRIP, Board.CLOCK}) {
+            View v = c == Board.CAR ? carCard : c == Board.TRIP ? tripBox : clockBox;
+            LinearLayout.LayoutParams p = (LinearLayout.LayoutParams) v.getLayoutParams();
+            p.width = ViewGroup.LayoutParams.MATCH_PARENT;
+            p.height = music ? dk(162) : 0;            // without music they share the height
+            p.weight = music ? 0 : 1;
+            p.topMargin = want.indexOf(c) > 0 ? dk(16) : 0;
+            v.setLayoutParams(p);
+            vis(v, want.contains(c));
+        }
+        int top = !dashLayout() && want.indexOf(Board.MUSIC) > 0 ? dk(16) : 0;
+        ((LinearLayout.LayoutParams) mediaCard.getLayoutParams()).topMargin = top;
+        ((LinearLayout.LayoutParams) widgetCard.getLayoutParams()).topMargin = top;
+        vis(mediaCard, music && widgetView == null);
+        vis(widgetCard, music && widgetView != null);
+        // beside two more cards the big buttons matter more than the slider: the unit's own knob does the volume
+        if (volCard.getParent() == rightCol) vis(volCard, music); else vis(volCard, dashLayout() || !tight);
+        renderTrip();
+    }
+
+    private void renderTrip() {
+        if (tripBox == null || look == null || !shows(Board.TRIP)) return;
+        if (!tripsOn()) { tripBox.show("Trips are off", "Tap to have CarDash count your drives"); return; }
+        TripLog l = trips();
+        TripLog.Trip t = l.cur != null && l.cur.m >= TripLog.MIN_M ? l.cur : l.trips.isEmpty() ? null : l.trips.get(l.trips.size() - 1);
+        if (t == null) { tripBox.show("No trips yet", "Drive off and it starts counting by itself"); return; }
+        String[] f = tripFigures(t);
+        tripBox.show(t == l.cur ? "This trip" : "Last trip", null, f[0], f[1], "Distance", f[2], f[3], "Time", f[4], f[5], "Average");
+    }
+
+    /** Distance, time and average, each as number and unit. */
+    private String[] tripFigures(TripLog.Trip t) {
+        String[] f = far(t.m);
+        long min = Math.round((t.end - t.start) / 60_000.0);
+        return new String[]{f[0], f[1], min < 60 ? "" + min : min / 60 + ":" + (min % 60 < 10 ? "0" : "") + min % 60, min < 60 ? "min" : "h",
+                "" + Math.round(t.avg() * (mph() ? 2.23694f : 3.6f)), unitName()};
     }
 
     static final String[] BAR_NAMES = {"Show status bar + nav bar", "Hide status bar (more room, swipe down to peek)", "Hide status bar + nav bar"};
@@ -850,6 +960,7 @@ public class MainActivity extends Activity {
         setT(clockTv, clockFmt.format(d));
         island.setClock(clockTv.getText().toString());
         setT(dateTv, dateFmt.format(d));
+        clockBox.show(clockTv.getText().toString(), dateTv.getText().toString());
         // Head units often just suspend on ignition off and keep this screen "open". Suspended time counts
         // in elapsedRealtime but not in uptimeMillis, so a jump in the gap means the unit slept: new drive.
         long gap = SystemClock.elapsedRealtime() - SystemClock.uptimeMillis();
@@ -946,6 +1057,7 @@ public class MainActivity extends Activity {
             if (speedAnim != null) speedAnim.cancel();
             shownV = -1;
             setT(speedTv, "--");
+            gauge.value(0);
             speedTv.setTextColor(look.text);
             if (saverOn) saver.setSpeed("");
             return;
@@ -956,7 +1068,13 @@ public class MainActivity extends Activity {
         int alert = sp.getInt("alert", 0);
         int col = alert > 0 && v > alert ? look.alert : look.text;
         if (speedTv.getCurrentTextColor() != col) speedTv.setTextColor(col);
+        gauge.color(col == look.alert ? look.alert : look.accent);
+        float lim = alert > 0 ? Math.min(1f, alert / scale()) : -1;
+        if (lim != gauge.limit) { gauge.limit = lim; gauge.invalidateSelf(); }
     }
+
+    /** The end of the ring or bar. */
+    private float scale() { return mph() ? 110f : 180f; }
 
     android.animation.ValueAnimator speedAnim;
     int shownV = -1, fromV, toV;
@@ -971,6 +1089,7 @@ public class MainActivity extends Activity {
             if (speedAnim != null) speedAnim.cancel();
             shownV = v;
             setT(speedTv, Integer.toString(v));
+            gauge.value(v / scale());
             return;
         }
         if (v == toV && speedAnim != null && speedAnim.isRunning()) return;
@@ -980,7 +1099,7 @@ public class MainActivity extends Activity {
             speedAnim.setInterpolator(new android.view.animation.DecelerateInterpolator(1.4f));
             speedAnim.addUpdateListener(a -> {
                 int cur = Math.round(fromV + (toV - fromV) * a.getAnimatedFraction());
-                if (cur != shownV) { shownV = cur; setT(speedTv, Integer.toString(cur)); }
+                if (cur != shownV) { shownV = cur; setT(speedTv, Integer.toString(cur)); gauge.value(cur / scale()); }
             });
         }
         speedAnim.cancel();
@@ -2455,7 +2574,8 @@ public class MainActivity extends Activity {
     boolean tripsOn() { return sp.getBoolean("trips", false); }
 
     void tripChanged() {                       // at most every 5 s while a trip is on
-        if (!car.live) renderCar();
+        if (!car.live && !shows(Board.TRIP)) renderCar();
+        renderTrip();
         pages.tripChanged();
     }
 
@@ -2559,6 +2679,7 @@ public class MainActivity extends Activity {
                 ui.postDelayed(() -> { if (resumed) showSaver(false); }, 1200);
                 break;
             case Routines.HOME: if (!resumed) comeBack(); break;
+            case Routines.LAYOUT: if (!useBoard(Board.find(boards, a.arg))) Diag.log("routine", "no such dashboard"); break;
             default: if (!a.arg.isEmpty()) readAloud("", a.arg); break;
         }
     }
@@ -2727,6 +2848,15 @@ public class MainActivity extends Activity {
                 hushVoice();
                 readAloud(msgFrom, msgText);
                 break;
+            case Voice.LAYOUT: {
+                List<String> names = new ArrayList<>();
+                for (Board b : boards) names.add(b.name);
+                int i = Voice.app(o.arg, names);
+                if (i < 0) { answer("No dashboard called " + o.arg, "You have " + android.text.TextUtils.join(", ", names), false); break; }
+                answer("Dashboard: " + names.get(i), said, false);
+                useBoard(i);
+                break;
+            }
             case Voice.TIME: answer("It's " + clockTv.getText(), said, true); break;
             case Voice.SPEED:
                 answer(lastSpeed < 0 ? "No GPS yet" : Math.round(lastSpeed * (mph() ? 2.23694f : 3.6f)) + (mph() ? " miles" : " kilometres") + " an hour", said, true);
@@ -2804,7 +2934,7 @@ public class MainActivity extends Activity {
         String line, note = null, due = serviceDue();
         TripLog.Trip trip = null;
         int page = Pages.CAR;
-        if (!car.live && !car.finding && tripsOn()) {      // nothing from the car: the card shows the trip
+        if (!car.live && !car.finding && tripsOn() && !shows(Board.TRIP)) {      // nothing from the car: the card shows the trip
             TripLog l = trips();
             trip = l.cur != null && l.cur.m >= TripLog.MIN_M ? l.cur : l.trips.isEmpty() ? null : l.trips.get(l.trips.size() - 1);
             page = Pages.TRIPS;
@@ -2838,11 +2968,10 @@ public class MainActivity extends Activity {
         cardPage = page;
         int t = 0;
         if (trip != null) {
-            String[] f = far(trip.m);
-            long min = Math.round((trip.end - trip.start) / 60_000.0);
+            String[] f = tripFigures(trip);
             tile(0, f[0], f[1], "Distance");
-            tile(1, min < 60 ? "" + min : min / 60 + ":" + (min % 60 < 10 ? "0" : "") + min % 60, min < 60 ? "min" : "h", "Time");
-            tile(2, "" + Math.round(trip.avg() * (mph() ? 2.23694f : 3.6f)), unitName(), "Average");
+            tile(1, f[2], f[3], "Time");
+            tile(2, f[4], f[5], "Average");
             t = 3;
         }
         if (car.live) for (int i = 0; i < TILE_KEYS.length && t < 3; i++) {
@@ -2999,9 +3128,15 @@ public class MainActivity extends Activity {
         widgetCard.setBackground(L.card(dk(36)));
         carCard.setBackground(L.card(dk(36)));
         carCard.setForeground(L.rippleRect(dk(36)));
+        tripBox.look(L, k);
+        clockBox.look(L, k);
         statusBox.setBackground(L.card(dp(23)));
         dock.setBackground(L.card(dk(46)));
-        speedBox.setBackground(L.rippleRect(dp(20)));
+        gauge.track = L.track;
+        gauge.on = L.accent;
+        gauge.mark = L.warn;
+        speedBox.setBackground(gauge);
+        speedBox.setForeground(L.rippleRect(dp(20)));
         artIv.setBackground(L.round(L.cardHi, dk(22)));
         boolean glass = blurOn();
         drawer.setBackgroundColor(glass ? (L.drawer & 0xFFFFFF) | 0xB8000000 : L.drawer);
@@ -3515,7 +3650,7 @@ public class MainActivity extends Activity {
         boolean own = want == rightCol;
         LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) volCard.getLayoutParams();
         lp.height = dk(own ? 68 : 48);
-        lp.topMargin = dk(own ? 16 : dashLayout() ? 0 : 8);
+        lp.topMargin = dk(own ? 16 : tight ? 0 : 8);
         volCard.setLayoutParams(lp);
         volCard.setBackground(own && look != null ? look.card(dk(34)) : null);
         pad(volCard, own ? dk(16) : 0, 0, own ? dk(20) : 0, 0);
@@ -3531,9 +3666,9 @@ public class MainActivity extends Activity {
         int h = mediaCard.getHeight();
         if (h > 0 && h == ctlW) return;
         ctlW = h;
-        boolean dash = dashLayout();
+        boolean dash = tight;
         float side = dash ? 68 : 80, play = dash ? 74 : 94, gap = dash ? 40 : 28, f = 1f;
-        if (h > 0) f = clamp((h - dk(dash ? 212 : 326)) / (float) dk(play), 0.6f, 1f);
+        if (h > 0) f = clamp((h - dk(!dash ? 326 : dashLayout() ? 212 : 158)) / (float) dk(play), 0.6f, 1f);
         sizeBtn(prevBtn, dk(side * f), 0, dk(side * f * 0.22f));
         sizeBtn(nextBtn, dk(side * f), 0, dk(side * f * 0.22f));
         sizeBtn(playBtn, dk(play * f), dk(gap), dk(play * f * 0.25f));
@@ -4325,9 +4460,8 @@ public class MainActivity extends Activity {
             return;
         }
         ui.removeCallbacks(ticker);
-        mediaCard.setVisibility(View.GONE);
-        widgetCard.setVisibility(View.VISIBLE);
         placeVolume();
+        placeCards();
         widgetListen(true);
     }
 
@@ -4337,9 +4471,8 @@ public class MainActivity extends Activity {
         if (id >= 0) try { widgetHost.deleteAppWidgetId(id); } catch (Exception ignored) { }
         boolean was = widgetView != null;
         if (widgetView != null) { widgetCard.removeView(widgetView); widgetView = null; }
-        widgetCard.setVisibility(View.GONE);
-        mediaCard.setVisibility(View.VISIBLE);
         placeVolume();
+        placeCards();
         if (was) {
             widgetListen(false);
             trackKey = null;

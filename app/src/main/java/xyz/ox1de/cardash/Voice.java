@@ -11,7 +11,7 @@ final class Voice {
 
     static final int NOTHING = 0, PLAY = 1, PAUSE = 2, NEXT = 3, PREVIOUS = 4, PLAY_THIS = 5, LOUDER = 6, SOFTER = 7, VOLUME = 8, MUTE = 9,
             GO = 10, CALL = 11, OPEN = 12, HOME = 13, SAVER = 14, READ = 15, TIME = 16, SPEED = 17, FUEL = 18, DOORS = 19, FAULTS = 20, TRIP = 21,
-            CAMERA = 22, SETTINGS = 23, APPS = 24, STOP = 25;
+            CAMERA = 22, SETTINGS = 23, APPS = 24, STOP = 25, LAYOUT = 26;
 
     static final class Order {
         final int what;
@@ -49,6 +49,9 @@ final class Voice {
             return new Order(VOLUME, "" + Math.min(100, Integer.parseInt(s.replaceAll("\\D", ""))));
         if (s.matches("(turn |put )?(the |it )?(volume |music |sound )?up( a (bit|little))?") || s.matches("(turn |put )up (the )?(volume|music|sound)") || s.matches("(make it )?louder")) return new Order(LOUDER, null);
         if (s.matches("(turn |put )?(the |it )?(volume |music |sound )?down( a (bit|little))?") || s.matches("(turn |put )down (the )?(volume|music|sound)") || s.matches("(make it )?(softer|quieter)")) return new Order(SOFTER, null);
+
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^(?:use|switch to|change to|show me|show|open|go to)(?: the| my)? (.+?) (?:layout|dashboard)$").matcher(s);
+        if (m.matches() && !m.group(1).matches("(me )?(the|my)|me")) return new Order(LAYOUT, m.group(1));
 
         String r;
         if ((r = rest(s, "(navigate|take me|drive|drive me|go|directions|give me directions|get directions|show me the way|route|find the way)( to)?")) != null

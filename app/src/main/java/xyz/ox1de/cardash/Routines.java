@@ -13,13 +13,13 @@ final class Routines {
     static final int START = 0, DRIVE = 1, PARK = 2, FAST = 3, DARK = 4, LIGHT = 5;
     static final String[] WHEN = {"I start the car", "I drive off", "I have parked", "I drive faster than", "It gets dark", "It gets light"};
     // then
-    static final int OPEN = 0, PLAY = 1, PAUSE = 2, VOLUME = 3, SAVER = 4, HOME = 5, SAY = 6;
-    static final String[] THEN = {"Open an app", "Play music", "Pause music", "Set the volume", "Start the screensaver", "Show the dashboard", "Say something"};
+    static final int OPEN = 0, PLAY = 1, PAUSE = 2, VOLUME = 3, SAVER = 4, HOME = 5, SAY = 6, LAYOUT = 7;
+    static final String[] THEN = {"Open an app", "Play music", "Pause music", "Set the volume", "Start the screensaver", "Show the dashboard", "Say something", "Switch the dashboard"};
     static final int MOST = 5;
 
     static final class Act {
         int what;
-        String arg = "";                       // OPEN: package, VOLUME: percent, SAY: the words
+        String arg = "";                       // OPEN: package, VOLUME: percent, SAY: the words, LAYOUT: its name
         Act(int w, String a) { what = w; arg = a == null ? "" : a; }
     }
 

@@ -46,6 +46,9 @@ public final class VoiceCheck {
         all(Voice.SETTINGS, "open settings", "go to settings");
         all(Voice.APPS, "show all apps", "apps");
         all(Voice.STOP, "never mind", "cancel");
+        one("use the work layout", Voice.LAYOUT, "work");
+        one("switch to my day trips dashboard", Voice.LAYOUT, "day trips");
+        all(Voice.HOME, "show me the dashboard", "open the dashboard", "go to the dashboard");
         one("the weather is nice", Voice.NOTHING, "the weather is nice");
         one("", Voice.NOTHING, "");
         is("second guess is used", Voice.of(Arrays.asList("paws", "pause")).toString(), "" + Voice.PAUSE);

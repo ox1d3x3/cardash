@@ -33,7 +33,7 @@ import java.util.Locale;
  */
 final class Pages {
 
-    static final int NONE = -1, SETTINGS = 0, PERF = 1, CAR = 2, RAW = 3, TRIPS = 4, CARE = 5, HEALTH = 6, RULES = 7, RULE = 8, VOICE = 9;
+    static final int NONE = -1, SETTINGS = 0, PERF = 1, CAR = 2, RAW = 3, TRIPS = 4, CARE = 5, HEALTH = 6, RULES = 7, RULE = 8, VOICE = 9, BOARD = 10;
 
     final MainActivity a;
     final List<Integer> stack = new ArrayList<>();
@@ -145,7 +145,7 @@ final class Pages {
         b.setContentDescription(stack.size() > 1 ? "Back" : "Close");
         b.setOnClickListener(v -> back());
         head.addView(b, new LinearLayout.LayoutParams(k(66), k(66)));
-        TextView t = text(new String[]{"Settings", "Performance", "Car data", "Raw data", "Trips", "Car care", "Car health", "Routines", "Routine", "Voice control"}[top()], 30, L.text, true);
+        TextView t = text(new String[]{"Settings", "Performance", "Car data", "Raw data", "Trips", "Car care", "Car health", "Routines", "Routine", "Voice control", "Your dashboard"}[top()], 30, L.text, true);
         t.setPadding(k(8), 0, 0, 0);
         head.addView(t);
         LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(MATCH, k(66));
@@ -158,7 +158,7 @@ final class Pages {
         bl.topMargin = k(10);
         root.addView(body, bl);
 
-        View left = top() == SETTINGS ? sections() : top() == PERF ? unitCard() : top() == TRIPS ? tripCard() : top() == CARE ? careCard() : top() == HEALTH ? healthCard() : top() == RULES ? rulesCard() : top() == RULE ? ruleCard() : top() == VOICE ? voiceCard() : carCard();
+        View left = top() == SETTINGS ? sections() : top() == PERF ? unitCard() : top() == TRIPS ? tripCard() : top() == CARE ? careCard() : top() == HEALTH ? healthCard() : top() == RULES ? rulesCard() : top() == RULE ? ruleCard() : top() == VOICE ? voiceCard() : top() == BOARD ? boardCard() : carCard();
         LinearLayout.LayoutParams ll = a.port ? new LinearLayout.LayoutParams(MATCH, WRAP) : new LinearLayout.LayoutParams(k(top() == SETTINGS ? 300 : 420), MATCH);
         body.addView(left, ll);
         listScroll = new ScrollView(a);
@@ -181,6 +181,7 @@ final class Pages {
             case RULES: rulesRows(); break;
             case RULE: ruleRows(); break;
             case VOICE: voiceRows(); break;
+            case BOARD: boardRows(); break;
             default: rawRows(); break;
         }
         FrameLayout.LayoutParams fl = new FrameLayout.LayoutParams(MATCH, MATCH);
@@ -301,6 +302,7 @@ final class Pages {
         final SharedPreferences sp = a.sp;
         switch (section) {
             case 0:
+                row("Your dashboard", a.boards.size() == 1 ? "Choose and move the cards, change the speedometer" : a.board().name + ", one of " + a.boards.size(), () -> open(BOARD));
                 row("Theme", MainActivity.THEME_NAMES[a.themeMode()], a::pickTheme);
                 row("Car colour", MainActivity.CAR_COLOR_NAMES[a.carColorIndex()], a::pickCarColor);
                 row("Car style", a.carStyle() == CarArt.SEDAN ? "Sedan" : "Hatchback", a::pickCarStyle);
@@ -336,7 +338,6 @@ final class Pages {
                 row("Car data", a.car.live ? "Connected" : a.car.source() == CarLink.OFF ? "Not set up" : a.car.state, () -> open(CAR));
                 toggle("Driver sits on the right", "Tells the driver's door from the passenger's", a.look.text2, a.driverRight(),
                         on -> { sp.edit().putBoolean("driverRight", on).apply(); a.renderCar(); });
-                toggle("Car card on the dashboard", "Doors, fuel, battery and outside temperature", "carCard", true, a::applyLayout);
                 boolean loc = a.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
                 row("Location for the speed", loc ? "Granted" : "Tap to grant", () -> {
                     if (loc) a.openAppInfo(a.getPackageName());
@@ -351,7 +352,7 @@ final class Pages {
                 toggle("Close it when I drive off", "Also when I started it by hand", "saverMoveOff", true, null);
                 break;
             case 5:
-                row("Dashboard layout", a.dashLayout() ? "Dash cam picture above the music" : "Music and car card", a::pickLayout);
+                row("Dash cam on the dashboard", a.dashLayout() ? "Camera picture above the music" : "Off, your own dashboard is showing", a::pickLayout);
                 row("Dash cam and rear camera", "Address, sound, reversing camera", a::showCamSettings);
                 break;
             case 6:
@@ -1079,6 +1080,7 @@ final class Pages {
         switch (x.what) {
             case Routines.OPEN: return "Open " + a.labelOf(x.arg);
             case Routines.VOLUME: return "Set the volume to " + x.arg + "%";
+            case Routines.LAYOUT: return "Switch to the " + x.arg + " dashboard";
             case Routines.SAY: return "Say \u201c" + x.arg + "\u201d";
             default: return Routines.THEN[x.what];
         }
@@ -1223,6 +1225,10 @@ final class Pages {
                 final String[] v = {"10", "20", "30", "40", "50", "60", "70", "80"}, n = new String[v.length];
                 for (int i = 0; i < v.length; i++) n[i] = v[i] + "%";
                 new AlertDialog.Builder(a, a.dlg()).setTitle("How loud?").setItems(n, (e, i) -> put.accept(new Routines.Act(w, v[i]))).show();
+            } else if (w == Routines.LAYOUT) {
+                final String[] n = new String[a.boards.size()];
+                for (int i = 0; i < n.length; i++) n[i] = a.boards.get(i).name;
+                new AlertDialog.Builder(a, a.dlg()).setTitle("Which dashboard?").setItems(n, (e, i) -> put.accept(new Routines.Act(w, n[i]))).show();
             } else if (w == Routines.SAY) form("Say something", new String[]{"What to say"}, new String[]{""}, null, (x, y) -> {
                 if (x[0].isEmpty()) return "Type a few words";
                 put.accept(new Routines.Act(w, x[0]));
@@ -1256,5 +1262,71 @@ final class Pages {
         row("Apps and phone", "\u201cOpen\u201d and the app's name, \u201ccall\u201d and a number, \u201cread my message\u201d", null);
         row("Your car", "\u201cIs a door open?\u201d, \u201chow much fuel is left?\u201d, \u201chow far have I driven?\u201d", null);
         row("Internet and privacy", "The speech service may send your voice to its maker, unless it works offline. CarDash keeps no words", null);
+    }
+
+    // ------------------------------------------------------------------ your dashboard
+
+    private View boardCard() {
+        LinearLayout c = card();
+        c.addView(text(a.board().name, 26, a.look.text, true));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(MATCH, k(a.port ? 330 : 206));
+        p.topMargin = k(18);
+        c.addView(new BoardView(a, a.board(), a::saveBoards), p);
+        TextView t = text(a.dashLayout() ? "The dash cam has the cards' place now. Turn it off to see this." : a.board().cards.size() > 1 ? "Drag a card in the picture to move it." : a.board().cards.isEmpty() ? "No cards: the road fills the screen." : "Turn on more cards in the list.",
+                19, a.look.text2, false);
+        t.setPadding(0, k(16), 0, 0);
+        c.addView(t);
+        c.addView(new View(a), lp(1, a.port ? k(16) : 0, a.port ? 0 : 1f));
+        c.addView(a.dashLayout() ? button("Turn the dash cam off", true, () -> a.setLayoutMode(0)) : button("See it", true, this::close), new LinearLayout.LayoutParams(MATCH, k(64)));
+        return c;
+    }
+
+    private void boardRows() {
+        final Board b = a.board();
+        for (final int c : b.cards) toggle(Board.CARDS[c], Board.ABOUT[c], a.look.text2, true, on -> { b.show(c, false); a.saveBoards(); });
+        for (int i = 0; i < Board.CARDS.length; i++) {
+            final int c = i;
+            if (!b.has(c)) toggle(Board.CARDS[c], Board.ABOUT[c], a.look.text2, false, on -> {
+                if (!b.show(c, true)) { a.toast("Three cards fit. Turn one off first"); return; }
+                a.saveBoards();
+            });
+        }
+        row("Speedometer", Board.SPEEDS[b.speed], () -> new AlertDialog.Builder(a, a.dlg()).setTitle("Speedometer")
+                .setSingleChoiceItems(Board.SPEEDS, b.speed, (d, w) -> { d.dismiss(); b.speed = w; a.saveBoards(); }).setNegativeButton("Cancel", null).show());
+        for (int i = 0; i < a.boards.size(); i++) {
+            final int n = i;
+            final Board o = a.boards.get(i);
+            if (o != b) row("Switch to " + o.name, cardNames(o), () -> a.useBoard(n));
+        }
+        if (a.boards.size() < Board.MOST) row("Save another dashboard", "Starts as a copy of this one. Routines and your voice can switch between them", () -> name("New dashboard", "", n -> {
+            a.boards.add(new Board(n, b.speed, b.cards));
+            a.saveBoards();
+            a.useBoard(a.boards.size() - 1);
+        }, null));
+        row("Rename this one", null, () -> name("Rename", b.name, n -> {
+            for (Routines.Rule r : a.routines().rules) for (Routines.Act x : r.acts) if (x.what == Routines.LAYOUT && x.arg.equalsIgnoreCase(b.name)) x.arg = n;
+            a.saveRoutines();
+            b.name = n;
+            a.saveBoards();
+        }, b));
+        if (a.boards.size() > 1) row("Delete this one", null, () -> new AlertDialog.Builder(a, a.dlg()).setTitle("Delete " + b.name + "?").setNegativeButton("Cancel", null)
+                .setPositiveButton("Delete", (d, w) -> { a.boards.remove(b); a.sp.edit().putInt("board", 0).apply(); a.saveBoards(); }).show());
+    }
+
+    private static String cardNames(Board b) {
+        StringBuilder s = new StringBuilder();
+        for (int c : b.cards) s.append(s.length() == 0 ? Board.CARDS[c] : ", " + Board.CARDS[c].toLowerCase(Locale.US));
+        return s.length() == 0 ? "Just the road" : s.toString();
+    }
+
+    private void name(String title, String start, final java.util.function.Consumer<String> ok, final Board self) {
+        form(title, new String[]{"What to call it, such as Work or Day trips"}, new String[]{start}, null, (x, y) -> {
+            String n = Board.tidy(x[0]);
+            if (n.isEmpty()) return "Type a name";
+            int at = Board.find(a.boards, n);
+            if (at >= 0 && a.boards.get(at) != self) return "You already have one called " + a.boards.get(at).name;
+            ok.accept(n);
+            return null;
+        });
     }
 }
