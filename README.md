@@ -402,9 +402,9 @@ CarDash is built to cost nothing when nothing changes.
   no road frames, no CPU.
 - **Smooth motion that fits the unit** (*Settings → Smooth motion*). On a head unit that can't finish
   a frame inside one 60 Hz refresh, "60 fps" really means uneven motion (some frames reach the screen
-  a refresh late) and a hot CPU; a steady 30 fps looks smoother there and costs half. *Auto* starts
-  from a guess (32-bit-only units are the slow ones), measures the real frame times while the road
-  is moving, moves up to 60 if frames are quick and settles back on 30 if 60 can't be held. Applies
+  a refresh late) and a hot CPU; a steady 30 fps looks smoother there and costs half. *Auto* keeps
+  32-bit-only units at 30 (they can reach 60, but at twice the CPU load and about 10 °C hotter);
+  other units start at 60 and settle on 30 if it can't be held while the road is moving. Applies
   to the road, the screensaver's car and cat, the cloud drift and the stars; menus and fades always
   follow the display.
 - **Shapes the old GPU renderer draws fast.** Android 8.1 and older draw with HWUI's OpenGL renderer,
