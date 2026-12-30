@@ -3,6 +3,18 @@
 All notable changes to CarDash. Versions follow `MAJOR.MINOR[.PATCH]`; pre-releases are tagged
 `vX.Y-betaN`. Each `## vX.Y` section below becomes the notes of the matching GitHub release.
 
+## v4.4 — not released yet
+
+### Added
+- **Speed limits** (off until you turn it on in *Settings → Driving → Speed limits*): a sign beside your
+  speed with the road's limit. Your speed turns red when you go over, with a beep if you like.
+- Each area of about 200 km is downloaded once and then works without internet. Covered so far:
+  Australia. `tools/limits.py` adds other countries.
+- Ask for it: "what's the speed limit?"
+
+The road signs always count: the limits come from an open map, many side streets have none, and school
+zones and roadworks are not in it. © OpenStreetMap contributors, Overture Maps Foundation (ODbL).
+
 ## v4.3 — not released yet
 
 ### Added

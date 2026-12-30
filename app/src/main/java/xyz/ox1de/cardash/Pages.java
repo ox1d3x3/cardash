@@ -33,7 +33,7 @@ import java.util.Locale;
  */
 final class Pages {
 
-    static final int NONE = -1, SETTINGS = 0, PERF = 1, CAR = 2, RAW = 3, TRIPS = 4, CARE = 5, HEALTH = 6, RULES = 7, RULE = 8, VOICE = 9, BOARD = 10, WEATHER = 11;
+    static final int NONE = -1, SETTINGS = 0, PERF = 1, CAR = 2, RAW = 3, TRIPS = 4, CARE = 5, HEALTH = 6, RULES = 7, RULE = 8, VOICE = 9, BOARD = 10, WEATHER = 11, LIMITS = 12;
 
     final MainActivity a;
     final List<Integer> stack = new ArrayList<>();
@@ -145,7 +145,7 @@ final class Pages {
         b.setContentDescription(stack.size() > 1 ? "Back" : "Close");
         b.setOnClickListener(v -> back());
         head.addView(b, new LinearLayout.LayoutParams(k(66), k(66)));
-        TextView t = text(new String[]{"Settings", "Performance", "Car data", "Raw data", "Trips", "Car care", "Car health", "Routines", "Routine", "Voice control", "Your dashboard", "Weather"}[top()], 30, L.text, true);
+        TextView t = text(new String[]{"Settings", "Performance", "Car data", "Raw data", "Trips", "Car care", "Car health", "Routines", "Routine", "Voice control", "Your dashboard", "Weather", "Speed limits"}[top()], 30, L.text, true);
         t.setPadding(k(8), 0, 0, 0);
         head.addView(t);
         LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(MATCH, k(66));
@@ -158,7 +158,7 @@ final class Pages {
         bl.topMargin = k(10);
         root.addView(body, bl);
 
-        View left = top() == SETTINGS ? sections() : top() == PERF ? unitCard() : top() == TRIPS ? tripCard() : top() == CARE ? careCard() : top() == HEALTH ? healthCard() : top() == RULES ? rulesCard() : top() == RULE ? ruleCard() : top() == VOICE ? voiceCard() : top() == BOARD ? boardCard() : top() == WEATHER ? weatherCard() : carCard();
+        View left = top() == SETTINGS ? sections() : top() == PERF ? unitCard() : top() == TRIPS ? tripCard() : top() == CARE ? careCard() : top() == HEALTH ? healthCard() : top() == RULES ? rulesCard() : top() == RULE ? ruleCard() : top() == VOICE ? voiceCard() : top() == BOARD ? boardCard() : top() == WEATHER ? weatherCard() : top() == LIMITS ? limitsCard() : carCard();
         LinearLayout.LayoutParams ll = a.port ? new LinearLayout.LayoutParams(MATCH, WRAP) : new LinearLayout.LayoutParams(k(top() == SETTINGS ? 300 : 420), MATCH);
         body.addView(left, ll);
         listScroll = new ScrollView(a);
@@ -183,6 +183,7 @@ final class Pages {
             case VOICE: voiceRows(); break;
             case BOARD: boardRows(); break;
             case WEATHER: weatherRows(); break;
+            case LIMITS: limitsRows(); break;
             default: rawRows(); break;
         }
         FrameLayout.LayoutParams fl = new FrameLayout.LayoutParams(MATCH, MATCH);
@@ -328,6 +329,7 @@ final class Pages {
                 row("Speed units", a.unitName(), a::toggleUnits);
                 int al = sp.getInt("alert", 0);
                 row("Speed alert", al == 0 ? "Off" : "Above " + al + " " + a.unitName(), a::pickAlert);
+                row("Speed limits", a.limitFeed.on() ? "On" : "Off. The road's limit beside your speed", () -> open(LIMITS));
                 row("Weather", a.weatherOn() ? "On" : "Off. The forecast for where you are, and rain on the road", () -> open(WEATHER));
                 row("Trips", a.tripsOn() ? "On" : "Off. Distance, time and where the car stands", () -> open(TRIPS));
                 String due = a.serviceDue();
@@ -1388,5 +1390,42 @@ final class Pages {
             double r = a.sky.hourRain[n];
             row(a.hourText(a.sky.hour[n]), Weather.words(a.sky.hourCode[n]) + ", " + a.degrees(a.sky.hourTemp[n]) + "°" + (Double.isNaN(r) ? "" : ", " + Math.round(r) + "% chance of rain"), null);
         }
+    }
+
+    // ------------------------------------------------------------------ speed limits
+
+    void limitsChanged() { if (top() == LIMITS) refresh(); }
+
+    private View limitsCard() {
+        LinearLayout c = card();
+        boolean on = a.limitFeed.on();
+        String[] head = {"Waiting for GPS", "Ready for this area", "Downloading this area", "No limits for this area yet", "Waiting for internet"};
+        c.addView(text(on ? head[a.limitFeed.state] : "Speed limits are off", 26, a.look.text, true));
+        TextView t = text("The road signs always count, not this. The limits come from an open map: many side streets have none, some are out of date, and changing limits such as school zones or roadworks are not in it.", 19, a.look.text2, false);
+        t.setPadding(0, k(12), 0, 0);
+        c.addView(t);
+        c.addView(new View(a), lp(1, a.port ? k(16) : 0, a.port ? 0 : 1f));
+        c.addView(text("\u00a9 OpenStreetMap contributors, Overture Maps Foundation", 16, a.look.text2, false));
+        return c;
+    }
+
+    private void limitsRows() {
+        final SharedPreferences sp = a.sp;
+        boolean on = a.limitFeed.on();
+        toggle("Show the speed limit", "A sign beside your speed. Your speed turns red when you are over", a.look.text2, on, a.limitFeed::turn);
+        if (!on) return;
+        final int[] by = {0, 3, 5, 10};
+        final String[] n = new String[by.length];
+        int cur = 1, now = sp.getInt("limitOver", 3);
+        for (int i = 0; i < by.length; i++) { n[i] = by[i] == 0 ? "As soon as I am over" : "More than " + by[i] + " " + a.unitName() + " over"; if (by[i] == now) cur = i; }
+        final int was = cur;
+        row("Warn me", n[cur], () -> new AlertDialog.Builder(a, a.dlg()).setTitle("Warn me").setSingleChoiceItems(n, was, (d, w) -> {
+            d.dismiss();
+            sp.edit().putInt("limitOver", by[w]).apply();
+            a.showLimit();
+        }).show());
+        toggle("Beep", "Once each time you go over", "limitBeep", false, null);
+        long kb = a.limitFeed.kept() / 1024;
+        row("Works without internet", kb == 0 ? "Each area of about 200 km is downloaded once, usually under 5 MB" : String.format(Locale.US, "%.1f MB kept on this unit. New areas download as you reach them", kb / 1024f), null);
     }
 }

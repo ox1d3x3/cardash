@@ -70,6 +70,8 @@ no third-party libraries, an APK under 0.5 MB, and zero frames drawn when nothin
   five dashboards to switch between.
 - **Weather** for where you are, on a card and on the road: when it rains outside, it rains behind your car.
   Off by default. Forecast by [Open-Meteo.com](https://open-meteo.com/), needs internet.
+- **Speed limits**: the road's limit on a sign beside your speed, also without internet. Australia so far;
+  many side streets have none on the map. © OpenStreetMap contributors, Overture Maps Foundation.
 - **Routines**: "when I start the car on weekday mornings, play music and open maps". On Android 10 and
   newer, apps can only be opened this way while the dashboard is in front.
 - **Voice control**: tap the microphone and say "play music", "take me to the airport" or "is a door open?".
@@ -578,6 +580,8 @@ app/src/main/java/xyz/ox1de/cardash/
 ├── BoardView.java        the picture of it that you drag cards in
 ├── Gauge.java            the ring or bar with the speed
 ├── InfoCard.java         a dashboard card with a line and three figures
+├── LimitFeed.java        downloads and keeps the speed limits for where you are
+├── Limits.java           which road you are on, and its limit
 ├── CarCodec.java         CAN box frames, box types, OBD-II decoding
 ├── DriveView.java        speed-driven road, top-down car and chase cam; frame scheduling
 ├── Pace.java            60 / 30 fps pacing for long animations, measured per unit
@@ -601,6 +605,8 @@ tools/
 ├── build-local.sh        SDK-free build (aapt2, D8, apksig)
 ├── BoardCheck.java       checks for saved dashboards (run by CI)
 ├── CarCodecCheck.java    checks for the car data reader (run by CI)
+├── LimitsCheck.java      checks for the speed limits (run by CI)
+├── limits.py             makes the speed limit files from open map data
 ├── TripLogCheck.java     checks for the trip log (run by CI)
 ├── HealthCheck.java      checks for fault codes and warnings (run by CI)
 ├── RoutinesCheck.java    checks for routines (run by CI)

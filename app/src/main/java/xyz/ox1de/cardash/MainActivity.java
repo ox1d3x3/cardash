@@ -269,6 +269,9 @@ public class MainActivity extends Activity {
         clockBox = new InfoCard(this);
         rightCol.addView(tripBox);
         rightCol.addView(clockBox);
+        sign = new SignView(this);
+        ((FrameLayout) findViewById(R.id.speedSlot)).addView(sign);
+        sign.setOnClickListener(v -> pages.open(Pages.LIMITS));
         weatherBox = new InfoCard(this);
         rightCol.addView(weatherBox);
         weatherBox.setOnClickListener(v -> pages.open(Pages.WEATHER));
@@ -643,6 +646,11 @@ public class MainActivity extends Activity {
         speedBox.getLayoutParams().height = ring ? dk(232) : WRAP;
         speedBox.setPadding(0, 0, 0, bd.speed == Board.BAR ? dk(30) : 0);
         vis(headingTv, !ring);
+        FrameLayout.LayoutParams sg = (FrameLayout.LayoutParams) sign.getLayoutParams();       // beside the speed, clear of its widest number
+        sg.width = sg.height = dk(78);
+        sg.leftMargin = ring ? dk(244) : speedTv.getLayoutParams().width + dk(10);
+        sg.topMargin = dk(ring ? 140 : 22);
+        sign.setLayoutParams(sg);
         gauge.style = bd.speed;
         gauge.thick = dk(10);
         gauge.invalidateSelf();
@@ -1051,6 +1059,7 @@ public class MainActivity extends Activity {
         if (l.hasBearing() && s > 1.5f) setT(headingTv, compass(l.getBearing()));
         rememberPlace(l);
         weatherMoved(l);
+        limitFeed.fix(l);
     }
 
     void rememberPlace(Location l) {
@@ -1078,11 +1087,39 @@ public class MainActivity extends Activity {
         showSpeedNumber(v);
         if (saverOn) saver.setSpeed(v >= 5 ? v + " " + unitName() : "");
         int alert = sp.getInt("alert", 0);
-        int col = alert > 0 && v > alert ? look.alert : look.text;
+        int lm = limitHere();
+        boolean over = lm > 0 && v > lm + sp.getInt("limitOver", 3);
+        sign.show(lm, over);
+        if (over && !wasOver && sp.getBoolean("limitBeep", false)) beep();
+        wasOver = over || wasOver && lm > 0 && v > lm;         // one beep each time, not at every wobble
+        int col = alert > 0 && v > alert || over ? look.alert : look.text;
         if (speedTv.getCurrentTextColor() != col) speedTv.setTextColor(col);
         gauge.color(col == look.alert ? look.alert : look.accent);
-        float lim = alert > 0 ? Math.min(1f, alert / scale()) : -1;
+        float lim = lm > 0 ? Math.min(1f, lm / scale()) : alert > 0 ? Math.min(1f, alert / scale()) : -1;
         if (lim != gauge.limit) { gauge.limit = lim; gauge.invalidateSelf(); }
+    }
+
+    SignView sign;
+    final LimitFeed limitFeed = new LimitFeed(this);
+    private boolean wasOver;
+
+    /** The limit of this road in the unit that is shown, 0 = not known. */
+    int limitHere() { return limitFeed.on() ? Limits.in(limitFeed.limits.limit(), limitFeed.limits.mph(), mph()) : 0; }
+
+    void showLimit() {
+        if (look == null || sign == null) return;
+        if (lastSpeed < 0) sign.show(limitHere(), false); else renderSpeed(lastSpeed);
+    }
+
+    private void beep() {
+        bg.execute(() -> {
+            try {
+                android.media.ToneGenerator t = new android.media.ToneGenerator(AudioManager.STREAM_MUSIC, 70);
+                t.startTone(android.media.ToneGenerator.TONE_PROP_BEEP2, 300);
+                SystemClock.sleep(400);
+                t.release();
+            } catch (RuntimeException e) { Diag.log("limits", "beep: " + e); }
+        });
     }
 
     /** The end of the ring or bar. */
@@ -2876,6 +2913,11 @@ public class MainActivity extends Activity {
                 break;
             }
             case Voice.TIME: answer("It's " + clockTv.getText(), said, true); break;
+            case Voice.LIMIT: {
+                int n = limitHere();
+                answer(n > 0 ? "The limit is " + n : "I don't know the limit here", limitFeed.on() ? said : "Turn speed limits on in Settings, Driving", true);
+                break;
+            }
             case Voice.SPEED:
                 answer(lastSpeed < 0 ? "No GPS yet" : Math.round(lastSpeed * (mph() ? 2.23694f : 3.6f)) + (mph() ? " miles" : " kilometres") + " an hour", said, true);
                 break;

@@ -11,7 +11,7 @@ final class Voice {
 
     static final int NOTHING = 0, PLAY = 1, PAUSE = 2, NEXT = 3, PREVIOUS = 4, PLAY_THIS = 5, LOUDER = 6, SOFTER = 7, VOLUME = 8, MUTE = 9,
             GO = 10, CALL = 11, OPEN = 12, HOME = 13, SAVER = 14, READ = 15, TIME = 16, SPEED = 17, FUEL = 18, DOORS = 19, FAULTS = 20, TRIP = 21,
-            CAMERA = 22, SETTINGS = 23, APPS = 24, STOP = 25, LAYOUT = 26, WEATHER = 27;
+            CAMERA = 22, SETTINGS = 23, APPS = 24, STOP = 25, LAYOUT = 26, WEATHER = 27, LIMIT = 28;
 
     static final class Order {
         final int what;
@@ -61,6 +61,7 @@ final class Voice {
         if (s.matches("(make a (phone )?call|call|phone)")) return new Order(CALL, "");
 
         if (s.matches("(what's|what is|tell me) the time|what time is it|time")) return new Order(TIME, null);
+        if (s.matches("(what's|what is) the (speed )?limit( here)?|how fast can i (go|drive)( here)?|speed limit")) return new Order(LIMIT, null);
         if (s.matches("how fast am i (going|driving)|(what's|what is) my speed|speed")) return new Order(SPEED, null);
         if (s.matches(".*\\b(how much|enough) (fuel|petrol|gas|diesel)\\b.*|.*\\bfuel (level|left)\\b.*|fuel")) return new Order(FUEL, null);
         if (s.matches(".*\\bdoors?\\b.*\\b(open|closed|shut)\\b.*|.*\\b(open|closed|shut)\\b.*\\bdoors?\\b.*|doors?")) return new Order(DOORS, null);
