@@ -16,9 +16,10 @@ import android.view.Window;
  *
  * A unit that can't finish a frame inside one 60 Hz refresh doesn't really show "60 fps": some frames
  * reach the screen a refresh late, so the motion stutters, and it runs hot doing it. A steady 30 fps
- * looks smoother on such a unit and costs half. Auto starts from a guess (32-bit-only head units are
- * the slow ones) and then goes by this unit's real frame times while the road is moving: it moves up
- * to 60 if frames are quick, and back to 30 for good if 60 can't be held. Settings can force either.
+ * looks smoother on such a unit and costs half. Auto keeps 32-bit-only head units at 30: an MT6580
+ * can finish its frames in time for 60, but only at twice the CPU load and about 10 degrees hotter
+ * (v3.5 drive logs). Other units start at 60 and go by their real frame times while the road is
+ * moving, dropping to 30 if 60 can't be held. Settings can force either.
  */
 final class Pace {
     private Pace() { }
@@ -26,8 +27,10 @@ final class Pace {
     static final int AUTO = 0, SMOOTH = 1, LIGHT = 2;
 
     static volatile int mode = AUTO;
-    /** Auto's verdict for this unit: true = 30 fps. Starts from a guess, then measured. */
-    static volatile boolean slow = Build.SUPPORTED_64_BIT_ABIS.length == 0;
+    /** 32-bit-only chip: Auto stays at 30, nothing to measure. */
+    static final boolean LOW_POWER = Build.SUPPORTED_64_BIT_ABIS.length == 0;
+    /** Auto's verdict for this unit: true = 30 fps. */
+    static volatile boolean slow = LOW_POWER;
     /** True while the road is moving at full rate: the frames worth judging. */
     static volatile boolean measuring;
 
@@ -51,7 +54,7 @@ final class Pace {
 
     /** Watch this window's frame times while Auto still has something to decide. */
     static synchronized void watch(Window w) {
-        if (mode != AUTO || locked || listener != null) return;
+        if (mode != AUTO || LOW_POWER || locked || listener != null) return;
         if (thread == null) {
             thread = new HandlerThread("cardash-pace", Process.THREAD_PRIORITY_BACKGROUND);
             thread.start();

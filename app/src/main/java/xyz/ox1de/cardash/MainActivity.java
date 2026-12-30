@@ -222,7 +222,12 @@ public class MainActivity extends Activity {
         content = findViewById(R.id.content);
         drivePanel = findViewById(R.id.drivePanel);
         drivePanel.addOnLayoutChangeListener((v, pl, pt, pr, pb, ol, ot, or, ob) -> {
-            if (pr - pl != panelW || pb - pt != panelH) { panelW = pr - pl; panelH = pb - pt; ui.post(this::sizeDrivePanel); }
+            if (pr - pl != panelW || pb - pt != panelH) {
+                panelW = pr - pl;
+                panelH = pb - pt;
+                ui.post(this::sizeDrivePanel);
+                sp.edit().putLong(panelKey(), (long) panelW << 32 | panelH).apply();
+            }
         });
         rightCol = findViewById(R.id.rightCol);
         dock = findViewById(R.id.dock);
@@ -263,9 +268,8 @@ public class MainActivity extends Activity {
         greetBox.setOnLongClickListener(v -> { editGreetName(); return true; });
         Anim.press(greetBox, 0.96f);
         // First start after install, or the first start since the head unit booted: "Welcome"
-        long bootAt = System.currentTimeMillis() - SystemClock.elapsedRealtime();
-        if (!sp.contains("greetBoot") || Math.abs(sp.getLong("greetBoot", 0) - bootAt) > 120_000) {
-            sp.edit().putLong("greetBoot", bootAt).apply();
+        if (Boot.isNew(this, sp, "greetBoot")) {
+            Boot.mark(this, sp, "greetBoot");
             queueGreeting(true, b == null ? 650 : 200); // after the cards have risen in
         }
         ramTv.setOnClickListener(v -> manualClean());
@@ -338,6 +342,10 @@ public class MainActivity extends Activity {
 
         unitTv.setText(mph() ? "MPH" : "KM/H");
         applyOrientation(getResources().getConfiguration());
+        // Text sizes come from the panel's size, known only after the first layout. Start from last time's
+        // size, so that layout is already right and the car scene isn't built twice.
+        long panel = sp.getLong(panelKey(), 0);
+        if (panel != 0) { panelW = (int) (panel >> 32); panelH = (int) panel; sizeDrivePanel(); }
         registerReceivers();
         try { cm.registerDefaultNetworkCallback(netCb); } catch (Exception ignored) { }
 
@@ -352,7 +360,7 @@ public class MainActivity extends Activity {
         Diag.watchFrames(getWindow());
         Pace.setMode(sp.getInt("motion", Pace.AUTO));
         Pace.watch(getWindow());
-        Diag.log("perf", "motion " + Pace.describe() + (Pace.mode == Pace.AUTO ? " (first guess for this unit)" : ""));
+        Diag.log("perf", "motion " + Pace.describe() + (Pace.mode != Pace.AUTO ? "" : Pace.LOW_POWER ? " (fixed: 32-bit chip)" : " (first guess for this unit)"));
     }
 
     @Override
@@ -702,6 +710,12 @@ public class MainActivity extends Activity {
 
     int panelW, panelH;
 
+    /** One remembered panel size per screen size and dashboard layout. */
+    String panelKey() {
+        android.util.DisplayMetrics m = getResources().getDisplayMetrics();
+        return "panel" + m.widthPixels + "x" + m.heightPixels + (dashLayout() ? "d" : "");
+    }
+
     /**
      * Speed and clock are sized from the panel's real size (not fixed sp), so they're big on a
      * 10" 1280x720 unit and still fit side by side on 1024x600 or in the Dash cam layout.
@@ -814,6 +828,7 @@ public class MainActivity extends Activity {
         lastFix = SystemClock.elapsedRealtime();
         float s = l.hasSpeed() ? l.getSpeed() : 0f;
         if (s < 0.6f) s = 0f; // kill standstill jitter
+        if (s > 1.4f) movedAt = SystemClock.uptimeMillis();   // 5 km/h: creeping along in a queue counts
         renderSpeed(s);
         saverSpeedCheck(s);
         if (greetShown) { // the car moved off: the speed takes the greeting's place (two fixes, so GPS jitter can't do it)
@@ -2992,17 +3007,20 @@ public class MainActivity extends Activity {
     /** Opt-in. Once per boot: if nothing is playing ~8 s after start, press "play" for the last player. */
     void maybeResumeMusic() {
         if (!sp.getBoolean("autoPlay", false)) return;
-        long bootAt = System.currentTimeMillis() - SystemClock.elapsedRealtime();
-        if (Math.abs(sp.getLong("autoPlayBoot", 0) - bootAt) < 120_000) return; // already done this boot
-        sp.edit().putLong("autoPlayBoot", bootAt).apply();
+        if (!Boot.isNew(this, sp, "autoPlayBoot")) return; // already done this boot
         ui.postDelayed(() -> {
-            if (ctl != null && isPlaying(ctl)) return;
+            // marked only now: if the unit closes CarDash within these 8 s, the next start still does it
+            Boot.mark(this, sp, "autoPlayBoot");
+            if (am.isMusicActive() || (ctl != null && isPlaying(ctl))) return;
+            Diag.log("media", "resume music after start: pressing play");
             if (ctl != null) ctl.getTransportControls().play();
             else sendKey(KeyEvent.KEYCODE_MEDIA_PLAY); // Android routes this to the last music app, even if closed
         }, 8000);
     }
 
     // ------------------------------------------------------------------ screensaver
+
+    long movedAt;   // uptime of the last GPS fix with the car moving; 0 = not since CarDash started
 
     int saverMinutes() { return sp.getInt("saverMin", 2); }
 
@@ -3012,6 +3030,12 @@ public class MainActivity extends Activity {
             if (!resumed || saverOn || camOpen) return;
             if (drawerOpen || lastSpeed > 2.8f) { // drawer open / driving: wait
                 ui.postDelayed(this, 30_000);
+                return;
+            }
+            // a red light isn't parked: the car must have stood still for the whole idle time too
+            long left = movedAt == 0 ? 0 : movedAt + saverMinutes() * 60_000L - SystemClock.uptimeMillis();
+            if (left > 0) {
+                ui.postDelayed(this, left);
                 return;
             }
             showSaver(false);
@@ -3165,7 +3189,7 @@ public class MainActivity extends Activity {
     /** Frame rate of the long animations (road, screensaver cat, clouds): Auto measures this unit. */
     void pickMotion() {
         String[] names = {
-                "Auto (recommended): 60 fps if this unit keeps up, otherwise a steady 30  ·  now " + (Pace.slow ? "30" : "60"),
+                "Auto (recommended): 60 fps if this unit can hold it without strain, otherwise a cooler, steady 30  ·  now " + (Pace.slow ? "30" : "60"),
                 "60 fps: smoothest, for quick units",
                 "30 fps: lightest, steady on slow units, cooler and quieter for the other apps"};
         new AlertDialog.Builder(this, dlg())

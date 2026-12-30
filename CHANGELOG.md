@@ -3,6 +3,26 @@
 All notable changes to CarDash. Versions follow `MAJOR.MINOR[.PATCH]`; pre-releases are tagged
 `vX.Y-betaN`. Each `## vX.Y` section below becomes the notes of the matching GitHub release.
 
+## v3.6 — 2026-12-31
+
+Tuned from a week of v3.5 diagnostic logs from the same MT6580 head unit.
+
+### Fixed
+- **Runs cooler while driving.** *Smooth motion: Auto* moved this unit up to 60 fps after one good
+  3-second stretch, and CPU went from about 35 % to 70 % and the chip from about 80 to 90 °C. Auto
+  now keeps 32-bit units at a steady 30. 60 fps can still be picked by hand.
+- **Music no longer starts by itself in the middle of a drive.** The unit's clock can start wrong and
+  correct itself later, which looked like a new boot. CarDash now uses Android's boot counter; the
+  "Welcome" greeting had the same problem. It also won't press play if something is already playing.
+- **The screensaver no longer comes on at a red light.** The car has to have stood still for the
+  whole idle time, not just gone untouched.
+- **Smoother start-up.** The text sizes are set from last time before the first picture, so the car
+  scene is built once instead of twice.
+
+### Changed
+- Diagnostic logs: the Android log capture starts again if the unit ends it, and each log now says
+  whether CarDash was closed and started again without a reboot, and how the previous log ended.
+
 ## v3.5 — 2026-11-04
 
 ### Added

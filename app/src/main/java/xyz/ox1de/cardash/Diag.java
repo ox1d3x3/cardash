@@ -157,11 +157,31 @@ final class Diag {
         //noinspection ResultOfMethodCallIgnored
         dir.mkdirs();
         prune();
+        lastLine = lastLogLine();
         newFile();
         header(sp);
         h.postDelayed(flushR, FLUSH_EVERY);
         h.postDelayed(statsR, 5000);
         startLogcat(fullLogcat);
+    }
+
+    String lastLine;
+
+    /** The last thing the previous run logged: how it ended, if it didn't get to say so itself. */
+    String lastLogLine() {
+        File[] fs = dir.listFiles((d, n) -> n.startsWith("cardash-") && n.endsWith(".txt"));
+        if (fs == null || fs.length == 0) return null;
+        File f = fs[0];
+        for (File x : fs) if (x.lastModified() > f.lastModified()) f = x;
+        try (java.io.RandomAccessFile r = new java.io.RandomAccessFile(f, "r")) {
+            byte[] b = new byte[(int) Math.min(2048, r.length())];
+            r.seek(r.length() - b.length);
+            r.readFully(b);
+            String s = new String(b, StandardCharsets.UTF_8).trim();
+            return s.substring(s.lastIndexOf('\n') + 1);
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     void newFile() {
@@ -204,6 +224,7 @@ final class Diag {
         flush();
         try { if (out != null) out.close(); } catch (Exception ignored) { }
         out = null;
+        closed = true;
         if (logcat != null) { logcat.destroy(); logcat = null; }
     }
 
@@ -244,6 +265,13 @@ final class Diag {
             b.append(", panel ").append(real.x).append('x').append(real.y);
         }
         b.append('\n');
+        // Did the last run end without a reboot? Then something closed CarDash: Android, the head unit or a crash.
+        int boot = Boot.count(ctx), last = sp.getInt("diagBoot", -1);
+        b.append("boot       number ").append(boot).append(", unit up ").append(SystemClock.elapsedRealtime() / 1000).append(" s (")
+                .append(SystemClock.uptimeMillis() / 1000).append(" s awake)")
+                .append(boot >= 0 && boot == last ? ", CarDash was closed and started again since this boot" : "").append('\n');
+        if (lastLine != null) b.append("before     last line of the previous log: ").append(lastLine).append('\n');
+        sp.edit().putInt("diagBoot", boot).apply();
         b.append("storage    logs in ").append(dir.getAbsolutePath()).append('\n');
         b.append("settings   ");
         Map<String, ?> all = new TreeMap<>(sp.getAll());
@@ -265,18 +293,37 @@ final class Diag {
         else if (!full) startLogcatCmd(false);
     }
 
+    volatile boolean closed;
+    File logcatFile;
+    long logcatRetry = 5_000;
+
+    /** Some units end the capture after a few seconds: say so and start it again, less and less often. */
+    void logcatEnded(java.lang.Process p, boolean full, File cur) {
+        if (closed || p != logcat) return;
+        int code = -1;
+        try { code = p.waitFor(); } catch (InterruptedException ignored) { }
+        log("diag", "logcat capture ended by itself (exit " + code + "), starting it again in " + logcatRetry / 1000 + " s");
+        logcatFile = cur;
+        final boolean root = full && cur.length() > 500;   // root said no: don't keep asking, log CarDash's own
+        h.postDelayed(() -> { if (!closed) startLogcatCmd(root); }, logcatRetry);
+        logcatRetry = Math.min(logcatRetry * 2, 5 * 60_000);
+    }
+
     boolean startLogcatCmd(boolean full) {
         try {
-            String[] cmd = full ? new String[]{"su", "-c", "logcat -v threadtime"}
+            boolean again = logcatFile != null;      // carry on in the same file, from now (not the whole buffer again)
+            String[] cmd = full ? new String[]{"su", "-c", "logcat -v threadtime" + (again ? " -T 1" : "")}
+                    : again ? new String[]{"logcat", "-v", "threadtime", "-T", "1", "--pid=" + Process.myPid()}
                     : new String[]{"logcat", "-v", "threadtime", "--pid=" + Process.myPid()};
-            logcat = Runtime.getRuntime().exec(cmd);
-            final InputStream in = logcat.getInputStream();
-            final File lf = new File(dir, "logcat-" + FN.format(new Date()) + ".txt");
+            final java.lang.Process proc = Runtime.getRuntime().exec(cmd);
+            logcat = proc;
+            final InputStream in = proc.getInputStream();
+            final File lf = again ? logcatFile : new File(dir, "logcat-" + FN.format(new Date()) + ".txt");
             Thread t = new Thread(() -> {
                 Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND);
                 byte[] b = new byte[16384];
                 File cur = lf;
-                long size = 0;
+                long size = cur.length();
                 OutputStream o = null;
                 try {
                     o = new FileOutputStream(cur, true);
@@ -296,6 +343,8 @@ final class Diag {
                 } catch (Exception ignored) {
                 } finally {
                     try { if (o != null) o.close(); } catch (Exception ignored) { }
+                    final File end = cur;
+                    h.post(() -> logcatEnded(proc, full, end));
                 }
             }, "cardash-logcat");
             t.setDaemon(true);
