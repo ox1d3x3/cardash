@@ -579,10 +579,6 @@ app/src/main/java/xyz/ox1de/cardash/
 ├── DriveView.java        speed-driven road, top-down car and chase cam; frame scheduling
 ├── Pace.java            60 / 30 fps pacing for long animations, measured per unit
 ├── RearScene.java        chase-cam road, buildings and sky (sun, moon, stars, clouds)
-├── Board.java            a saved dashboard: cards, order, speedometer
-├── BoardView.java        the picture of it that you drag cards in
-├── Gauge.java            the ring or bar with the speed
-├── InfoCard.java         a dashboard card with a line and three figures
 ├── CarArt.java           car rendering on a background thread, tinting, number plate
 ├── ClockView.java        screensaver clock and parked car
 ├── ClockDream.java       Android system screensaver ("CarDash Clock")
