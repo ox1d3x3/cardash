@@ -164,7 +164,7 @@ final class Booster {
         }
     }
 
-    /** The app that was in front before CarDash, looking back a little further than ms. null without Usage access. */
+    /** The screen ("package/class") that was in front before CarDash, looking back a little further than ms. null without Usage access. */
     String lastInFront(long ms) {
         if (!usageAccess()) return null;
         String p = null;
@@ -176,7 +176,7 @@ final class Booster {
             while (l != null && l.hasNextEvent()) {
                 l.getNextEvent(e);
                 if (e.getEventType() == android.app.usage.UsageEvents.Event.MOVE_TO_FOREGROUND && !ctx.getPackageName().equals(e.getPackageName())
-                        && !"com.android.systemui".equals(e.getPackageName())) p = e.getPackageName();
+                        && !"com.android.systemui".equals(e.getPackageName())) p = e.getPackageName() + "/" + e.getClassName();
             }
         } catch (Exception ignored) { }
         return p;

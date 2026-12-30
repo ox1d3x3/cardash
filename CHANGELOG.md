@@ -8,7 +8,8 @@ All notable changes to CarDash. Versions follow `MAJOR.MINOR[.PATCH]`; pre-relea
 ### Added
 - **Back to Android Auto or CarPlay**: while it runs behind the dashboard, the island says so, and one
   tap goes back to it. Music stays beside it as a round bubble. It goes away when the phone disconnects.
-- CarDash finds the app that carries it on your unit. If it picks the wrong one, or you want it called
+- CarDash finds the app that carries it on your unit, also when there is one app for Android Auto and
+  another for CarPlay. For apps that start by themselves, allow Usage access there. If it picks the wrong one, or you want it called
   something else, see *Settings → Island*.
 - Also by voice, "back to Android Auto", and as a steering wheel button.
 

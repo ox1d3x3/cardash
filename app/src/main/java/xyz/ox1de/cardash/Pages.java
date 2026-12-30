@@ -328,15 +328,15 @@ final class Pages {
                         a.look.text2, sp.getBoolean("islandNotes", false), a::setIslandNotes);
                 toggle("Back to Android Auto or CarPlay", "While it runs behind the dashboard, one tap on the island goes back to it", "linkBack", true, a::linkChanged);
                 if (a.linkOn()) {
-                    final String lp = a.linkApp();
-                    row("Its app on this unit", lp == null ? "None found. Tap to choose it" : a.labelOf(lp), lp == null ? a.look.warn : a.look.text2, () -> a.pickApp("Android Auto or CarPlay app", lp, true, p -> {
+                    final String lp = a.linkApp(), own = a.linkOwn();
+                    row("Its app on this unit", lp == null ? "None found. Tap to choose it" : own != null ? a.labelOf(own) : "Automatic. Now " + a.labelOf(lp), lp == null ? a.look.warn : a.look.text2, () -> a.pickApp("Android Auto or CarPlay app", own, own != null, p -> {
                         if (p == null) sp.edit().remove("linkApp").apply(); else sp.edit().putString("linkApp", p).apply();
                         a.linkChanged();
                     }));
                     int ln = sp.getInt("linkName", 0);
                     row("What to call it", ln == 0 ? "Automatic: " + a.linkName() : a.linkName(), () -> new AlertDialog.Builder(a, a.dlg()).setTitle("What to call it")
                             .setSingleChoiceItems(Link.NAMES, ln, (d, w) -> { d.dismiss(); sp.edit().putInt("linkName", w).apply(); a.linkChanged(); }).setNegativeButton("Cancel", null).show());
-                    if (!a.booster.usageAccess()) row("Usage access is off", "It works without. With it, CarDash also knows when the app came up by itself. Turn it on in Android's settings, under Usage access", null);
+                    if (!a.booster.usageAccess()) row("Let CarDash see which app was open", "Best if Android Auto starts by itself, or you have separate apps for Android Auto and CarPlay. Tap, then allow CarDash under Usage access", a::askUsage);
                 }
                 break;
             case 3:

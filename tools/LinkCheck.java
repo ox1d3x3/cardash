@@ -44,11 +44,16 @@ public final class LinkCheck {
         is("the phone's half", Link.fits("com.google.android.projection.gearhead", "Android Auto"), 0);
         is("other links", Link.fits("com.hyundai.bluelink", "Bluelink") + " " + Link.fits("com.x.deeplink", "Deep Link"), "0 0");
         is("no names", Link.fits(null, null), 0);
-        is("called", Link.name(0, "ZLINK", false), "Android Auto");
-        is("an iPhone on the cable", Link.name(0, "ZLINK", true), "CarPlay");
-        is("only does CarPlay", Link.name(0, "Apple CarPlay", false), "CarPlay");
-        is("does both", Link.name(0, "CarPlay & Android Auto", false), "Android Auto");
-        is("chosen", Link.name(2, "ZLINK", false) + ", " + Link.name(3, "ZLINK", true) + ", " + Link.name(3, null, false), "CarPlay, ZLINK, Android Auto");
+        is("called", Link.name(0, "ZLINK", false, false), "Android Auto");
+        is("an iPhone on the cable", Link.name(0, "ZLINK", true, false), "CarPlay");
+        is("only does CarPlay", Link.name(0, "Apple CarPlay", false, false), "CarPlay");
+        is("does both", Link.name(0, "CarPlay & Android Auto", false, false), "Android Auto");
+        is("chosen", Link.name(2, "ZLINK", false, false) + ", " + Link.name(3, "ZLINK", true, false) + ", " + Link.name(3, null, false, false), "CarPlay, ZLINK, Android Auto");
+        is("two apps: the other one", Link.name(0, "RLink", false, true), "CarPlay");
+        is("two apps: this one", Link.name(0, "Android Auto", false, false), "Android Auto");
+        String[] two = {"RLink", "Android Auto"};
+        is("which for the phone", Link.forPhone(two, false) + " " + Link.forPhone(two, true) + " " + Link.forPhone(new String[]{"ZLINK"}, true), "1 0 0");
+        is("rlink", Link.fits("com.vendor.rlink", "RLink") > 0 && Link.fits("com.vendor.x", "R-Link") > 0, true);
         System.out.println("link: " + ok + " ok, " + bad + " failed");
         if (bad > 0) System.exit(1);
     }

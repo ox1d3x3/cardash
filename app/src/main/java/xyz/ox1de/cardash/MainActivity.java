@@ -1697,7 +1697,7 @@ public class MainActivity extends Activity {
                 gridAdapter.notifyDataSetChanged();
                 buildDock();
                 shareLabels();
-                linkApp = null;
+                linkApps = null;
                 if (!needAccess && ctl == null) setT(appTv, playerLabel());
                 List<Runnable> run = new ArrayList<>(afterLoad);
                 afterLoad.clear();
@@ -3150,31 +3150,59 @@ public class MainActivity extends Activity {
 
     private static final Link link = new Link();             // outlives the activity, like the session it watches
     private long leftAt;
-    private String launched, linkApp;                        // opened from here last; the phone link app, "" = none
+    private String launched;                                 // opened from here last
+    private List<AppEntry> linkApps;                         // everything on this unit that carries a phone, likeliest first
+    private static String linkNow, linkScreen;               // the one in use, and its screen when it has no icon of its own
     private final Runnable linkLook = this::lookLink;
 
     boolean linkOn() { return sp.getBoolean("linkBack", true); }
 
-    /** The app that carries Android Auto or CarPlay on this unit: the owner's choice, else the likeliest one. null = none. */
-    String linkApp() {
-        String own = sp.getString("linkApp", null);
-        if (own != null && installed(own)) return own;
-        if (linkApp == null && appsLoaded) {
-            int best = 0;
-            linkApp = "";
-            for (AppEntry e : apps) { int f = Link.fits(e.pkg, e.label); if (f > best) { best = f; linkApp = e.pkg; } }
+    /** The owner's choice, or null when CarDash finds out by itself. */
+    String linkOwn() { String own = sp.getString("linkApp", null); return own != null && installed(own) ? own : null; }
+
+    private List<AppEntry> linkApps() {
+        if (linkApps == null && appsLoaded) {
+            linkApps = new ArrayList<>();
+            for (AppEntry e : apps) if (Link.fits(e.pkg, e.label) > 0) linkApps.add(e);
+            Collections.sort(linkApps, (x, y) -> Link.fits(y.pkg, y.label) - Link.fits(x.pkg, x.label));
         }
-        return linkApp == null || linkApp.isEmpty() ? null : linkApp;
+        return linkApps == null ? new ArrayList<>() : linkApps;
+    }
+
+    /** The app that carries Android Auto or CarPlay on this unit. A unit can have one for each: then the one used last. null = none. */
+    String linkApp() {
+        String own = linkOwn();
+        if (own != null) return own;
+        if (linkNow != null) return linkNow;
+        String last = sp.getString("linkLast", null);
+        if (last != null && installed(last)) return last;
+        return linkApps().isEmpty() ? null : linkApps().get(0).pkg;
+    }
+
+    private void linkUse(String pkg) {
+        if (pkg == null || pkg.equals(linkNow)) return;
+        linkNow = pkg;
+        sp.edit().putString("linkLast", pkg).apply();
+    }
+
+    private boolean isLink(String pkg) {
+        if (pkg == null) return false;
+        String own = linkOwn();
+        return own != null ? pkg.equals(own) : pkg.equals("com.google.android.projection.gearhead") || Link.fits(pkg, labelOf(pkg)) > 0;
     }
 
     String linkName() {
         String p = linkApp();
-        return Link.name(sp.getInt("linkName", 0), p == null ? null : labelOf(p), (linkSigns & 8) != 0);
+        boolean other = false;
+        for (AppEntry e : linkApps()) if (!e.pkg.equals(p) && e.label.toLowerCase(Locale.US).contains("android auto")) other = true;
+        return Link.name(sp.getInt("linkName", 0), p == null ? null : labelOf(p), (linkSigns & 8) != 0, other);
     }
 
     void openLink() {
         String p = linkApp();
         Intent i = p == null ? null : pm.getLaunchIntentForPackage(p);
+        if (i == null && p != null && linkScreen != null && linkScreen.startsWith(p + "/"))
+            i = new Intent(Intent.ACTION_MAIN).setClassName(p, linkScreen.substring(p.length() + 1));
         if (i == null) { toast("Choose the Android Auto or CarPlay app in Settings, Island"); return; }
         booster.noteLaunch(p);
         noteRecent(p);
@@ -3188,37 +3216,48 @@ public class MainActivity extends Activity {
         if (!linkOn()) { island.setLink(null); return; }
         final long away = leftAt == 0 ? 0 : SystemClock.elapsedRealtime() - leftAt;
         final String from = launched;
-        final boolean restarted = leftAt == 0;
         launched = null;
         loadApps(() -> {
-            final String p = linkApp();
-            if (p == null) { island.setLink(null); return; }
+            final List<AppEntry> all = linkApps();
             bg.execute(() -> {
-                String seen = away > 0 ? booster.lastInFront(away) : null;
-                int signs = readSigns(p);
-                // without Usage access: opened from here, or it came up by itself while the phone is on this unit's Wi-Fi
-                boolean was = seen != null ? seen.equals(p) : p.equals(from) || (from == null && (signs & Link.WIFI) != 0 && (restarted ? recents().indexOf(p) == 0 : away > 3000));
+                String screen = away > 0 ? booster.lastInFront(away) : null;
+                String seen = screen == null ? null : screen.substring(0, screen.indexOf('/'));
+                int signs = readSigns(all);
                 ui.post(() -> {
+                    boolean was = isLink(seen != null ? seen : from);
+                    if (was) { linkUse(seen != null ? seen : from); if (screen != null) linkScreen = screen; }
+                    // without Usage access: it came up by itself while the phone is on this unit's Wi-Fi
+                    else if (seen == null && from == null && linkApp() != null && (signs & Link.WIFI) != 0)
+                        was = away == 0 ? recents().indexOf(linkApp()) == 0 : away > 3000;
                     link.back(was, away >= NEW_SESSION_MS);
-                    if (was) Diag.log("link", "came from the phone link app, signs " + signs);
+                    if (was) Diag.log("link", "came from " + linkApp() + ", signs " + signs);
                     if (resumed) lookLink();
                 });
             });
         });
     }
 
-    void linkChanged() { if (resumed) lookLink(); }
+    void linkChanged() { linkNow = null; if (resumed) lookLink(); }
 
     private volatile int linkSigns;                          // Link's signs, and 8 for an iPhone on the cable
+    private volatile String linkSound;                       // the one that plays right now
 
     private void lookLink() {
         ui.removeCallbacks(linkLook);
-        final String p = linkApp();
-        if (p == null || !linkOn()) { island.setLink(null); return; }
+        if (!linkOn() || linkApp() == null) { island.setLink(null); return; }
+        final List<AppEntry> all = linkApps();
         bg.execute(() -> {
-            linkSigns = readSigns(p);
+            linkSigns = readSigns(all);
             ui.post(() -> {
                 if (!resumed) return;
+                if (linkOwn() == null) {
+                    if (linkSound != null) linkUse(linkSound);
+                    else if ((linkSigns & Link.USB) != 0 && all.size() > 1) {
+                        String[] l = new String[all.size()];
+                        for (int i = 0; i < l.length; i++) l[i] = all.get(i).label;
+                        linkUse(all.get(Link.forPhone(l, (linkSigns & 8) != 0)).pkg);
+                    }
+                }
                 boolean on = link.look(linkSigns & 7, SystemClock.elapsedRealtime());
                 island.setLink(on ? linkName() : null);
                 ui.postDelayed(linkLook, link.waiting() ? 3000 : on ? 10_000 : 30_000);
@@ -3226,7 +3265,7 @@ public class MainActivity extends Activity {
         });
     }
 
-    private int readSigns(String p) {
+    private int readSigns(List<AppEntry> all) {
         int s = PhoneLink.hosted() != null ? Link.WIFI : 0;
         try {
             for (android.hardware.usb.UsbDevice d : getSystemService(android.hardware.usb.UsbManager.class).getDeviceList().values()) {
@@ -3234,8 +3273,15 @@ public class MainActivity extends Activity {
                 if (d.getVendorId() == 0x05AC && (d.getProductId() & 0xFF00) == 0x1200) s |= Link.USB | 8;                      // an iPhone
             }
         } catch (RuntimeException ignored) { }
-        if (PhoneLink.sounds(msm, listenerCn, p)) s |= Link.SOUND;
-        return s;
+        String by = null, own = sp.getString("linkApp", null);
+        if (own != null) { if (PhoneLink.sounds(msm, listenerCn, own)) by = own; }
+        else for (AppEntry e : all) if (by == null && PhoneLink.sounds(msm, listenerCn, e.pkg)) by = e.pkg;
+        linkSound = by;
+        return by != null ? s | Link.SOUND : s;
+    }
+
+    void askUsage() {
+        if (!tryStart(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))) adbHint("Usage access", "adb shell appops set " + getPackageName() + " GET_USAGE_STATS allow");
     }
 
     // ---- tyre pressure
