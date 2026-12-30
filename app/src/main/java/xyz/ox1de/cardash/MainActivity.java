@@ -258,7 +258,7 @@ public class MainActivity extends Activity {
         island.enabled = sp.getBoolean("island", true);
         unit = new Unit(this);
         pages = new Pages(this);
-        car = new CarLink(this, sp, ui, this::renderCar);
+        car = new CarLink(this, sp, ui, () -> { renderCar(); watchCar(); });
         greetBox = findViewById(R.id.greet);
         greetLabel = findViewById(R.id.greetLabel);
         greetName = findViewById(R.id.greetName);
@@ -2258,6 +2258,7 @@ public class MainActivity extends Activity {
         @Override public void islandNext() { skip(true); }
         @Override public void islandOpenPlayer() { openPlayer(); }
         @Override public void islandClock() { if (drawerOpen) hideDrawer(); pages.close(); showSaver(true); }
+        @Override public void islandOpenHealth() { warnSeen = watch.now; watchCar(); pages.open(Pages.HEALTH); }
         @Override public void islandOpenCar() { pages.open(Pages.CAR); }
         @Override public void islandOpenNav() { fire(navOpen); }
         @Override public void islandOpenMessage() { fire(msgOpen); }
@@ -2483,6 +2484,35 @@ public class MainActivity extends Activity {
         return Double.isNaN(km) && Double.isNaN(days) ? "needs an odometer reading" : b.toString();
     }
 
+    // ---- car health
+
+    final Health.Watch watch = new Health.Watch();
+    int warnSeen = Health.FINE;                // the warning the owner has already opened
+    private final Runnable watchAgain = this::watchCar;
+
+    void watchCar() {
+        ui.removeCallbacks(watchAgain);
+        int was = watch.now;
+        float nan = Float.NaN;
+        int w = watch.look(SystemClock.elapsedRealtime(), car.live ? car.values.get(CarCodec.COOLANT) : nan, car.live ? car.values.get(CarCodec.RPM) : nan,
+                car.live ? car.values.get(CarCodec.VOLT) : nan);
+        if (w != was) Diag.log("car", w == Health.FINE ? "heat and battery fine" : "warning: " + Health.TITLE[w]);
+        if (w != warnSeen) warnSeen = Health.FINE;
+        boolean show = w != Health.FINE && warnSeen == Health.FINE;
+        island.setWarn(show ? Health.TITLE[w] : null, show ? Health.HINT[w] : null);
+        if (watch.again > 0) ui.postDelayed(watchAgain, watch.again + 50);
+        if (w != was) renderCar();
+    }
+
+    /** "Engine light is on: 2 faults", or null when the car reports none. */
+    String faultLine() {
+        Health.Report r = car.report;
+        if (r == null || (!r.lamp && r.stored.isEmpty())) return null;
+        int n = r.stored.size();
+        String f = n == 1 ? "1 fault stored" : n + " faults stored";
+        return !r.lamp ? f : n == 0 ? "Engine light is on" : "Engine light on, " + f;
+    }
+
     private void tile(int t, String num, String unit, String name) {
         setT(tileNum[t], num);
         setT(tileUnit[t], unit);
@@ -2524,6 +2554,12 @@ public class MainActivity extends Activity {
             line = due;
             col = look.warn;
             page = Pages.CARE;
+        }
+        String fault = watch.now != Health.FINE ? Health.TITLE[watch.now] : faultLine();
+        if (fault != null && car.live && (open == null || open.isEmpty())) {
+            line = fault;
+            col = look.warn;
+            page = Pages.HEALTH;
         }
         cardPage = page;
         int t = 0;

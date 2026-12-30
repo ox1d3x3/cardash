@@ -13,6 +13,9 @@ All notable changes to CarDash. Versions follow `MAJOR.MINOR[.PATCH]`; pre-relea
 - **Car care**: fill-ups give you fuel use and cost per trip; service reminders go by distance, by
   months, or both. When something is due, the car card says so.
 - The car card shows your trip when no car data is connected.
+- **Car health** (needs an OBD-II plug): the engine light and the car's own fault codes in plain words,
+  with how soon each needs attention. CarDash reads them and never clears them.
+- **Heat and battery warnings** on the island: engine too hot, battery not charging, battery low.
 
 ## v4.0 — 2026-12-31
 

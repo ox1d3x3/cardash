@@ -33,7 +33,7 @@ import android.view.View;
  */
 public class IslandView extends View {
 
-    static final int IDLE = 0, MUSIC = 1, NAV = 2, VOLUME = 3, MESSAGE = 4, DOOR = 5, CALL = 6, KINDS = 7;
+    static final int IDLE = 0, MUSIC = 1, NAV = 2, VOLUME = 3, MESSAGE = 4, DOOR = 5, WARN = 6, CALL = 7, KINDS = 8;
 
     interface Host {
         void islandPrev();
@@ -44,6 +44,7 @@ public class IslandView extends View {
         void islandOpenMessage();
         void islandAnswer(boolean yes);
         void islandOpenCar();
+        void islandOpenHealth();
         void islandOpenNav();
         void islandClock();
         boolean islandMoving();
@@ -51,8 +52,8 @@ public class IslandView extends View {
 
     static final int INK = 0xFF080B12, WHITE = 0xFFF2F5FA, SOFT = 0xFFAAB5C9, RAISED = 0xFF222B3F, AMBER = 0xFFFFB454,
             BLUE = 0xFF8CC8FF, GREEN = 0xFF6FE0A4, RED = 0xFFD9364A, LINE = 0xFF39435A;
-    static final int[][] SMALL = {{116, 52}, {330, 52}, {384, 52}, {300, 52}, {372, 52}, {384, 52}, {330, 52}};
-    static final int[][] BIG = {null, {560, 180}, {560, 124}, null, {620, 124}, {560, 184}, {540, 124}};
+    static final int[][] SMALL = {{116, 52}, {330, 52}, {384, 52}, {300, 52}, {372, 52}, {384, 52}, {384, 52}, {330, 52}};
+    static final int[][] BIG = {null, {560, 180}, {560, 124}, null, {620, 124}, {560, 184}, {600, 136}, {540, 124}};
 
     Host host;
     boolean enabled = true;           // off: only the clock, never grows
@@ -72,6 +73,7 @@ public class IslandView extends View {
     long msgUntil;
     String doorText, doorHint;
     int doorMask;                     // bit per DOOR_FL..BONNET that is open
+    String warnText, warnHint;        // heat or battery trouble
     String caller;
     boolean canAnswer, canDecline;
 
@@ -91,7 +93,7 @@ public class IslandView extends View {
     private final RectF rf = new RectF();
     private final Matrix m = new Matrix();
     private Bitmap shaderOf;
-    private final Drawable iDoor, iMsg, iPhone, iPrev, iNext, iPlay, iPause, iVol, iNav;
+    private final Drawable iWarn, iDoor, iMsg, iPhone, iPrev, iNext, iPlay, iPause, iVol, iNav;
     private final int[] hit = new int[12];     // up to three buttons in the open view: l t r b, view px
     private int hits, pressed = -2;
     private StaticLayout msgLayout;
@@ -103,6 +105,7 @@ public class IslandView extends View {
     public IslandView(Context c, AttributeSet a) {
         super(c, a);
         u = c.getResources().getDisplayMetrics().density * scale(c);
+        iWarn = ic(R.drawable.ic_warn);
         iDoor = ic(R.drawable.ic_door);
         iMsg = ic(R.drawable.ic_message);
         iPhone = ic(R.drawable.ic_phone);
@@ -187,6 +190,16 @@ public class IslandView extends View {
         update();
     }
 
+    /** null = all is well. A new warning opens by itself. */
+    void setWarn(String text, String hint) {
+        if (TextUtils.equals(text, warnText)) return;
+        warnText = text;
+        warnHint = hint;
+        if (text != null && caller == null) { open = false; chosen = -1; }
+        update();
+        if (text != null && enabled && shown == WARN) toggle(true);
+    }
+
     void setCall(String who, boolean answer, boolean decline) {
         boolean isNew = who != null && caller == null;
         caller = who;
@@ -208,6 +221,7 @@ public class IslandView extends View {
             case VOLUME: return now < volumeUntil;
             case MESSAGE: return msgFrom != null && (now < msgUntil || (open && shown == MESSAGE));
             case DOOR: return doorText != null;
+            case WARN: return warnText != null;
             case CALL: return caller != null;
             default: return true;
         }
@@ -230,7 +244,7 @@ public class IslandView extends View {
         boolean o = open && k == shown;
         if (k == VOLUME && open) return;          // don't fold an open view for a volume click
         go(k, o, b);
-        String d = k == CALL ? "Call from " + caller : k == DOOR ? doorText : k == MESSAGE ? "Message from " + msgFrom
+        String d = k == CALL ? "Call from " + caller : k == DOOR ? doorText : k == WARN ? warnText : k == MESSAGE ? "Message from " + msgFrom
                 : k == MUSIC ? "Playing " + title : k == NAV ? navTitle : "";
         setContentDescription(clock + (d.isEmpty() ? "" : ", " + d));
     }
@@ -318,6 +332,7 @@ public class IslandView extends View {
             else if (!open) toggle(true);
             else if (shown == MUSIC) host.islandOpenPlayer();
             else if (shown == DOOR) { toggle(false); host.islandOpenCar(); }
+            else if (shown == WARN) { toggle(false); host.islandOpenHealth(); }
             else if (shown == NAV) host.islandOpenNav();
             else if (shown == MESSAGE && !host.islandMoving()) { host.islandOpenMessage(); clearMessage(); }
             else if (shown != CALL) toggle(false);
@@ -380,6 +395,7 @@ public class IslandView extends View {
         else if (bubble == NAV) icon(c, iNav, x - 13, 13, 26, BLUE, k);
         else if (bubble == MESSAGE) icon(c, iMsg, x - 13, 13, 26, BLUE, k);
         else if (bubble == DOOR) icon(c, iDoor, x - 13, 13, 26, AMBER, k);
+        else if (bubble == WARN) icon(c, iWarn, x - 13, 13, 26, AMBER, k);
         else if (bubble == CALL) icon(c, iPhone, x - 13, 13, 26, GREEN, k);
     }
 
@@ -459,6 +475,10 @@ public class IslandView extends View {
             case DOOR:
                 icon(c, iDoor, x, 13, 26, AMBER, a);
                 text(c, bold, doorText, x + 38, 33, 20, al(AMBER, a), right - x - 38);
+                break;
+            case WARN:
+                icon(c, iWarn, x, 13, 26, AMBER, a);
+                text(c, bold, warnText, x + 38, 33, 20, al(AMBER, a), right - x - 38);
                 break;
             case CALL:
                 icon(c, iPhone, x, 13, 26, GREEN, a);
@@ -554,6 +574,13 @@ public class IslandView extends View {
                 float x = l + 152;
                 text(c, bold, doorText, x, 72, 25, al(AMBER, a), rr - 28 - x);
                 paragraph(c, doorHint == null ? "" : doorHint, x, 86, 19, al(0xFFC3CCDC, a), Math.round(rr - 28 - x));
+                break;
+            }
+            case WARN: {
+                icon(c, iWarn, l + 28, 34, 68, AMBER, a);
+                float x = l + 122;
+                text(c, bold, warnText, x, 50, 26, al(AMBER, a), rr - 28 - x);
+                paragraph(c, warnHint == null ? "" : warnHint, x, 62, 20, al(0xFFC3CCDC, a), Math.round(rr - 28 - x));
                 break;
             }
             case CALL: {

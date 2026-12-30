@@ -33,7 +33,7 @@ import java.util.Locale;
  */
 final class Pages {
 
-    static final int NONE = -1, SETTINGS = 0, PERF = 1, CAR = 2, RAW = 3, TRIPS = 4, CARE = 5;
+    static final int NONE = -1, SETTINGS = 0, PERF = 1, CAR = 2, RAW = 3, TRIPS = 4, CARE = 5, HEALTH = 6;
 
     final MainActivity a;
     final List<Integer> stack = new ArrayList<>();
@@ -145,7 +145,7 @@ final class Pages {
         b.setContentDescription(stack.size() > 1 ? "Back" : "Close");
         b.setOnClickListener(v -> back());
         head.addView(b, new LinearLayout.LayoutParams(k(66), k(66)));
-        TextView t = text(new String[]{"Settings", "Performance", "Car data", "Raw data", "Trips", "Car care"}[top()], 30, L.text, true);
+        TextView t = text(new String[]{"Settings", "Performance", "Car data", "Raw data", "Trips", "Car care", "Car health"}[top()], 30, L.text, true);
         t.setPadding(k(8), 0, 0, 0);
         head.addView(t);
         LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(MATCH, k(66));
@@ -158,7 +158,7 @@ final class Pages {
         bl.topMargin = k(10);
         root.addView(body, bl);
 
-        View left = top() == SETTINGS ? sections() : top() == PERF ? unitCard() : top() == TRIPS ? tripCard() : top() == CARE ? careCard() : carCard();
+        View left = top() == SETTINGS ? sections() : top() == PERF ? unitCard() : top() == TRIPS ? tripCard() : top() == CARE ? careCard() : top() == HEALTH ? healthCard() : carCard();
         LinearLayout.LayoutParams ll = a.port ? new LinearLayout.LayoutParams(MATCH, WRAP) : new LinearLayout.LayoutParams(k(top() == SETTINGS ? 300 : 420), MATCH);
         body.addView(left, ll);
         listScroll = new ScrollView(a);
@@ -177,6 +177,7 @@ final class Pages {
             case CAR: carRows(); break;
             case TRIPS: tripRows(); break;
             case CARE: careRows(); break;
+            case HEALTH: healthRows(); break;
             default: rawRows(); break;
         }
         FrameLayout.LayoutParams fl = new FrameLayout.LayoutParams(MATCH, MATCH);
@@ -324,6 +325,8 @@ final class Pages {
                 row("Trips", a.tripsOn() ? "On" : "Off. Distance, time and where the car stands", () -> open(TRIPS));
                 String due = a.serviceDue();
                 row("Car care", due != null ? due : "Fuel cost and service reminders", due != null ? a.look.warn : a.look.text2, () -> open(CARE));
+                String bad = a.faultLine();
+                row("Car health", bad != null ? bad : a.car.report != null ? "No faults stored" : "Fault codes in plain words. Needs an OBD-II plug", bad != null ? a.look.warn : a.look.text2, () -> open(HEALTH));
                 row("Car data", a.car.live ? "Connected" : a.car.source() == CarLink.OFF ? "Not set up" : a.car.state, () -> open(CAR));
                 toggle("Driver sits on the right", "Tells the driver's door from the passenger's", a.look.text2, a.driverRight(),
                         on -> { sp.edit().putBoolean("driverRight", on).apply(); a.renderCar(); });
@@ -499,6 +502,7 @@ final class Pages {
 
     /** New readings: only the numbers are touched, not the page. */
     void carChanged() {
+        if (top() == HEALTH) { String h = healthKey(); if (!h.equals(shownHealth)) refresh(); }
         if (top() == RAW && rawTv != null) {
             StringBuilder b = new StringBuilder();
             synchronized (a.car.raw) { for (String s : a.car.raw) b.insert(0, s + "\n"); }
@@ -963,5 +967,77 @@ final class Pages {
             l.saveJobs();
             return null;
         });
+    }
+
+    // ------------------------------------------------------------------ car health
+
+    private String shownHealth = "";
+
+    /** Everything this page shows, as one string: redrawn only when it differs. */
+    private String healthKey() {
+        Health.Report r = a.car.report;
+        return a.car.live + "|" + a.car.checkNow + "|" + a.watch.now + "|" + (r == null ? "" : r.lamp + "" + r.stored + r.pending + a.car.reportAt)
+                + MainActivity.carValue(CarCodec.COOLANT, a.car.values.get(CarCodec.COOLANT)) + "|" + MainActivity.carValue(CarCodec.VOLT, a.car.values.get(CarCodec.VOLT));
+    }
+
+    private View healthCard() {
+        final CarLink car = a.car;
+        final Health.Report r = car.report;
+        Look L = a.look;
+        shownHealth = healthKey();
+        LinearLayout c = card();
+        int w = a.watch.now;
+        String bad = w != Health.FINE ? Health.TITLE[w] : a.faultLine();
+        c.addView(text(bad != null ? bad : r == null ? car.live ? "Can't read faults" : "Not connected" : r.pending.isEmpty() ? "No faults" : "Nothing stored", 26, bad != null ? L.warn : L.text, true));
+        if (w != Health.FINE) {
+            TextView t = text(Health.HINT[w], 19, L.text2, false);
+            t.setPadding(0, k(8), 0, k(4));
+            c.addView(t);
+        }
+        if (r != null) fact(c, "Engine light", r.lamp ? "On" : "Off");
+        String v = MainActivity.carValue(CarCodec.COOLANT, car.values.get(CarCodec.COOLANT));
+        if (v != null) fact(c, "Coolant", v + " °C");
+        v = MainActivity.carValue(CarCodec.VOLT, car.values.get(CarCodec.VOLT));
+        if (v != null) fact(c, "Battery", v + " V");
+        if (r != null) {
+            long m = (android.os.SystemClock.elapsedRealtime() - car.reportAt) / 60_000;
+            fact(c, "Checked", m < 1 ? "Just now" : m + " min ago");
+        }
+        c.addView(new View(a), lp(1, a.port ? k(16) : 0, a.port ? 0 : 1f));
+        boolean plug = car.source() == CarLink.OBD;
+        c.addView(plug ? button(car.checkNow ? "Checking…" : "Check now", car.live && !car.checkNow, () -> {
+            if (!car.live) { a.toast("Not connected to the car"); return; }
+            car.checkNow = true;
+            refresh();
+        }) : button("Set up a plug", true, () -> open(CAR)), new LinearLayout.LayoutParams(MATCH, k(64)));
+        return c;
+    }
+
+    private void healthRows() {
+        final Health.Report r = a.car.report;
+        if (r == null) {
+            row(a.car.source() == CarLink.OBD ? "Waiting for the car" : "This needs an OBD-II Bluetooth plug",
+                    a.car.source() == CarLink.OBD ? a.car.live ? "It gives readings, but doesn't answer when asked for faults" : a.car.state
+                            : "A small plug for the socket under the dashboard, the ELM327 kind. A CAN box doesn't pass fault codes on", null);
+        } else if (r.stored.isEmpty() && r.pending.isEmpty()) {
+            row(r.lamp ? "The engine light is on, but no code came through" : "The car reports no faults", r.lamp ? "Try Check now with the engine running" : "CarDash looks again every five minutes while you drive", null);
+        }
+        if (r != null) {
+            for (String x : r.stored) fault(x, false);
+            for (String x : r.pending) fault(x, true);
+        }
+        row("Heat and battery", "The island warns you if the engine gets too hot, the battery isn't charging, or it runs low. " + (a.car.live && a.car.values.known(CarCodec.COOLANT) ? "Watching now" : "Needs car data"), null);
+        row("CarDash never clears codes", "That would also wipe what a mechanic needs to find the cause", null);
+    }
+
+    private void fault(final String code, boolean pending) {
+        final String m = Health.meaning(code);
+        int dot = m.indexOf(". ");
+        final int u = Health.urgency(code);
+        row(code + "  " + (dot > 0 ? m.substring(0, dot) : m), pending ? "Seen once, not confirmed yet" : Health.HOW_SOON[u], !pending && u == Health.NOW ? a.look.warn : a.look.text2, () ->
+                new AlertDialog.Builder(a, a.dlg()).setTitle(code)
+                        .setMessage(m + ".\n\n" + Health.HOW_SOON[u] + (pending ? "\n\nThe car has seen this once and is waiting to see it again before it stores it." : "")
+                                + "\n\nA code says what the car noticed, not which part to replace.")
+                        .setPositiveButton("Close", null).show());
     }
 }

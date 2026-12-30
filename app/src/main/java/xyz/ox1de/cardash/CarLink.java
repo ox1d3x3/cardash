@@ -59,6 +59,9 @@ final class CarLink {
     volatile String make, vinTail;      // OBD: what the car says it is
     volatile CarCodec.Profile profile;  // the box's (or the car's door messages)
     volatile CarCodec.Teacher teacher;
+    volatile Health.Report report;      // OBD: the car's own fault codes, null until it has answered
+    volatile long reportAt;             // when (elapsedRealtime)
+    volatile boolean checkNow;          // the owner asked for a fresh look
     volatile boolean rawOn;             // the raw data page is open
     final ArrayDeque<String> raw = new ArrayDeque<>();
 
@@ -85,6 +88,8 @@ final class CarLink {
         worker = null;
         finding = false;
         live = false;
+        report = null;
+        checkNow = false;
         if (w != null) w.quit();
         values.clear();
     }
@@ -606,6 +611,8 @@ final class CarLink {
                 }
                 setLive(false);
                 values.clear();
+                report = null;
+                checkNow = false;
                 changed();
                 fails++;
                 if (!nap(Math.min(120_000L, 8_000L * fails))) return;     // engine off, plug out: try less and less often
@@ -622,7 +629,9 @@ final class CarLink {
             String p2 = elm.ask("0120", 3000), p4 = elm.ask("0140", 3000);
             List<Integer> pids = new ArrayList<>();
             for (int pid : CarCodec.PIDS) if (CarCodec.supported(pid <= 0x20 ? p0 : pid <= 0x40 ? p2 : p4, pid)) pids.add(pid);
-            boolean can = "6".equals(protocol());             // 11-bit CAN at 500k: what the door tables are for
+            String proto = protocol();
+            boolean can = "6".equals(proto);                  // 11-bit CAN at 500k: what the door tables are for
+            boolean anyCan = proto.length() == 1 && "6789".contains(proto);
             String mk = who(can);
             CarCodec.Profile doors = can && mk != null ? CarCodec.car(mk) : null;
             List<Integer> heard = new ArrayList<>();
@@ -636,10 +645,14 @@ final class CarLink {
             Diag.log("car", "plug: values " + pids + ", CAN " + can);
             tell("Reading the car");
             setLive(true);
-            long slowAt = 0;
+            long slowAt = 0, faultsAt = 0;
             int silent = 0;
             while (!quit) {
                 long now = SystemClock.elapsedRealtime();
+                if (faultsAt == 0 || checkNow || now - faultsAt > 5 * 60_000) {
+                    faultsAt = now;
+                    faults(anyCan);
+                }
                 if (slowAt == 0 || now - slowAt > 10_000) {   // fuel, temperatures, battery: they don't move fast
                     slowAt = now;
                     boolean any = false;
@@ -655,8 +668,29 @@ final class CarLink {
                 }
                 for (int id : heard) if (!quit) overhear(id, doors, 350);
                 if (values.expire(SystemClock.elapsedRealtime(), 40_000)) changed();
-                if (!nap(heard.isEmpty() ? 2000 : 700)) return;
+                for (int i = 0; i < (heard.isEmpty() ? 4 : 1) && !checkNow; i++) if (!nap(heard.isEmpty() ? 500 : 700)) return;
             }
+        }
+
+        /** Asks for the engine light and the stored and pending faults. Never clears any. */
+        void faults(boolean anyCan) throws Exception {
+            int[] st = Health.status(elm.ask("0101", 3000));
+            if (st != null) {
+                Health.Report r = new Health.Report();
+                r.lamp = st[0] == 1;
+                if (anyCan) elm.ask("ATH1", 500);         // headers tell the car's units apart
+                r.stored.addAll(Health.codes(elm.ask("03", 5000), 3, anyCan));
+                r.pending.addAll(Health.codes(elm.ask("07", 5000), 7, anyCan));
+                if (anyCan) elm.ask("ATH0", 500);
+                r.pending.removeAll(r.stored);
+                Health.Report was = report;
+                if (was == null || was.lamp != r.lamp || !was.stored.equals(r.stored) || !was.pending.equals(r.pending))
+                    Diag.log("car", "engine light " + (r.lamp ? "on" : "off") + ", stored " + r.stored + ", pending " + r.pending);
+                report = r;
+                reportAt = SystemClock.elapsedRealtime();
+            }
+            checkNow = false;
+            changed();
         }
 
         boolean put(int key, float v) {
