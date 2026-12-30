@@ -246,8 +246,8 @@ updates itself, so there is nothing to copy over by USB after the first install.
   and the moon rises, and the reverse at 5 am.
 - **Screensaver**: after 2 minutes idle while parked (configurable), or right away with the **moon
   key in all apps** (or long-press the date, or *Settings → Screensaver → Start now*). The car
-  rolls into a parking bay, brakes and flashes its indicators as it locks; beside it a ring clock
-  with a 60-tick seconds ring, date, **media controls** (previous / play-pause / next), now
+  rolls into a parking bay, brakes and flashes its indicators as it locks; beside it a large
+  clock with the date, what's worth knowing (doors, tyres, weather, fuel, time parked), **media controls** (previous / play-pause / next), now
   playing, and your speed if you pull away. *Settings → Screensaver* has three styles, and turns the car
   off. The media controls work without closing the screensaver; a touch anywhere else wakes the
   dashboard without pressing what's underneath.
