@@ -50,6 +50,7 @@ public final class VoiceCheck {
         one("switch to my day trips dashboard", Voice.LAYOUT, "day trips");
         all(Voice.HOME, "show me the dashboard", "open the dashboard", "go to the dashboard");
         all(Voice.LIMIT, "what's the speed limit", "how fast can I go here");
+        all(Voice.TYRES, "check my tyre pressures", "tire pressure", "how are my tyres", "what's the tyre pressure");
         all(Voice.WEATHER, "what's the weather", "will it rain today", "is it going to rain", "how cold is it outside", "weather");
         one("the weather is nice", Voice.NOTHING, "the weather is nice");
         one("", Voice.NOTHING, "");

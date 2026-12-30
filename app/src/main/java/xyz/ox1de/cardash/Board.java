@@ -9,9 +9,9 @@ import java.util.List;
  */
 final class Board {
 
-    static final int MUSIC = 0, CAR = 1, TRIP = 2, CLOCK = 3, WEATHER = 4;
-    static final String[] CARDS = {"Music", "Car", "Trip", "Clock", "Weather"};
-    static final String[] ABOUT = {"The song, its picture and big buttons", "Doors, fuel, battery and outside temperature", "Distance, time and average of this drive", "Big time and the date", "Now, today's high and the chance of rain"};
+    static final int MUSIC = 0, CAR = 1, TRIP = 2, CLOCK = 3, WEATHER = 4, TYRES = 5;
+    static final String[] CARDS = {"Music", "Car", "Trip", "Clock", "Weather", "Tyres"};
+    static final String[] ABOUT = {"The song, its picture and big buttons", "Doors, fuel, battery and outside temperature", "Distance, time and average of this drive", "Big time and the date", "Now, today's high and the chance of rain", "The pressure at each wheel. It needs add-on sensors"};
 
     static final int NUMBERS = 0, RING = 1, BAR = 2;
     static final String[] SPEEDS = {"Just the number", "Number in a ring", "Number over a bar"};

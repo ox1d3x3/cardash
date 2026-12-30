@@ -259,7 +259,8 @@ public class MainActivity extends Activity {
         unit = new Unit(this);
         pages = new Pages(this);
         live = this;
-        car = new CarLink(this, sp, ui, () -> { renderCar(); watchCar(); });
+        car = new CarLink(this, sp, ui, () -> { tyreFeed.fromCar(car.values); renderCar(); watchCar(); });
+        wheelKeys = Keys.load(sp.getString("wheelKeys", null));
         greetBox = findViewById(R.id.greet);
         greetLabel = findViewById(R.id.greetLabel);
         greetName = findViewById(R.id.greetName);
@@ -274,8 +275,11 @@ public class MainActivity extends Activity {
         sign.setOnClickListener(v -> pages.open(Pages.LIMITS));
         weatherBox = new InfoCard(this);
         rightCol.addView(weatherBox);
+        tyreBox = new TyreView(this);
+        rightCol.addView(tyreBox);
+        tyreBox.setOnClickListener(v -> pages.open(Pages.TYRES));
         weatherBox.setOnClickListener(v -> pages.open(Pages.WEATHER));
-        for (View v : new View[]{tripBox, clockBox, weatherBox, carCard}) v.setOnLongClickListener(x -> { pages.open(Pages.BOARD); return true; });
+        for (View v : new View[]{tripBox, clockBox, weatherBox, tyreBox, carCard}) v.setOnLongClickListener(x -> { pages.open(Pages.BOARD); return true; });
         tripBox.setOnClickListener(v -> pages.open(Pages.TRIPS));
         clockBox.setOnClickListener(v -> showSaver(true));
         speedBox.setOnLongClickListener(v -> { pages.open(Pages.BOARD); return true; });
@@ -327,6 +331,7 @@ public class MainActivity extends Activity {
         Anim.press(tripBox, 0.97f);
         Anim.press(clockBox, 0.97f);
         Anim.press(weatherBox, 0.97f);
+        Anim.press(tyreBox, 0.97f);
         carCard.setOnClickListener(v -> pages.open(cardPage));
         findViewById(R.id.keyBack).setOnClickListener(v -> navBack());
         findViewById(R.id.keyRecents).setOnClickListener(v -> showRecents());
@@ -439,6 +444,7 @@ public class MainActivity extends Activity {
             connectMedia();
             updateCamSession(); // Dash cam layout: bring the tile back
             car.start();
+            tyreFeed.start();
             trips().watcher = MainActivity.this::tripChanged;
             TripService.sync(MainActivity.this);
             routineStart();
@@ -491,6 +497,7 @@ public class MainActivity extends Activity {
         stopLocation();
         disconnectMedia();
         car.stop();
+        tyreFeed.stop();
         trips().watcher = null;
         MediaListener.attach(null, false);
         hush();
@@ -501,6 +508,7 @@ public class MainActivity extends Activity {
         super.onDestroy();
         if (live == this) live = null;
         car.stop();
+        tyreFeed.stop();
         if (voice != null) { voice.shutdown(); voice = null; }
         Diag.unwatchFrames();
         Pace.unwatch(getWindow());
@@ -569,11 +577,12 @@ public class MainActivity extends Activity {
             return;
         }
         if (code == REQ_MIC) { if (res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED) setVoiceKey(true); return; }
+        if (code == REQ_CAPS) { if (tyreFeed.on() && resumed) { tyreFeed.stop(); tyreFeed.start(); } tyresChanged(); return; }
         if (code == REQ_BT) { if (res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED) car.find(); return; }
         if (resumed) startLocation();
     }
 
-    static final int REQ_BT = 61, REQ_MIC = 62;
+    static final int REQ_BT = 61, REQ_MIC = 62, REQ_CAPS = 63;
 
     // ------------------------------------------------------------------ layout
 
@@ -707,6 +716,7 @@ public class MainActivity extends Activity {
 
     List<Board> boards;
     InfoCard tripBox, clockBox, weatherBox;
+    TyreView tyreBox;
     boolean tight;                             // the music card has little room: its smaller form
     final Gauge gauge = new Gauge();
 
@@ -729,7 +739,7 @@ public class MainActivity extends Activity {
         return true;
     }
 
-    private View cardView(int c) { return c == Board.CAR ? carCard : c == Board.TRIP ? tripBox : c == Board.CLOCK ? clockBox : weatherBox; }
+    private View cardView(int c) { return c == Board.CAR ? carCard : c == Board.TRIP ? tripBox : c == Board.CLOCK ? clockBox : c == Board.TYRES ? tyreBox : weatherBox; }
 
     private void placeCards() {
         List<Integer> want = new ArrayList<>();
@@ -742,14 +752,14 @@ public class MainActivity extends Activity {
             order.add(widgetCard);
             if (volCard.getParent() == rightCol) order.add(volCard);
         }
-        for (View v : new View[]{mediaCard, widgetCard, carCard, tripBox, clockBox, weatherBox}) if (!order.contains(v)) order.add(v);
+        for (View v : new View[]{mediaCard, widgetCard, carCard, tripBox, clockBox, weatherBox, tyreBox}) if (!order.contains(v)) order.add(v);
         boolean same = rightCol.getChildCount() == order.size() + 1;
         for (int i = 0; same && i < order.size(); i++) same = rightCol.getChildAt(i + 1) == order.get(i);     // 0 is the camera
         if (!same) {
             while (rightCol.getChildCount() > 1) rightCol.removeViewAt(1);
             for (View v : order) rightCol.addView(v);
         }
-        for (int c : new int[]{Board.CAR, Board.TRIP, Board.CLOCK, Board.WEATHER}) {
+        for (int c : new int[]{Board.CAR, Board.TRIP, Board.CLOCK, Board.WEATHER, Board.TYRES}) {
             View v = cardView(c);
             LinearLayout.LayoutParams p = (LinearLayout.LayoutParams) v.getLayoutParams();
             p.width = ViewGroup.LayoutParams.MATCH_PARENT;
@@ -768,6 +778,7 @@ public class MainActivity extends Activity {
         if (volCard.getParent() == rightCol) vis(volCard, music); else vis(volCard, dashLayout() || !tight);
         renderTrip();
         renderWeather();
+        renderTyres();
     }
 
     private void renderTrip() {
@@ -2434,7 +2445,7 @@ public class MainActivity extends Activity {
         @Override public void islandOpenPlayer() { openPlayer(); }
         @Override public void islandClock() { if (drawerOpen) hideDrawer(); pages.close(); showSaver(true); }
         @Override public void islandHush() { hushVoice(); }
-        @Override public void islandOpenHealth() { warnSeen = watch.now; watchCar(); pages.open(Pages.HEALTH); }
+        @Override public void islandOpenHealth() { warnSeen = warnKey(); watchCar(); pages.open(warnSeen >= 100 ? Pages.TYRES : Pages.HEALTH); }
         @Override public void islandOpenCar() { pages.open(Pages.CAR); }
         @Override public void islandOpenNav() { fire(navOpen); }
         @Override public void islandOpenMessage() { fire(msgOpen); }
@@ -2918,6 +2929,14 @@ public class MainActivity extends Activity {
                 answer(n > 0 ? "The limit is " + n : "I don't know the limit here", limitFeed.on() ? said : "Turn speed limits on in Settings, Driving", true);
                 break;
             }
+            case Voice.TYRES: {
+                Tyres t = tyreFeed.tyres;
+                if (!tyreFeed.on() || !t.any()) { answer("I can't read the tyres", tyreFeed.on() ? "No sensor has spoken yet" : "Turn tyre pressure on in Settings, Driving", true); break; }
+                StringBuilder b = new StringBuilder();
+                for (int i = 0; i < 4; i++) if (t.known(i)) b.append(b.length() == 0 ? "" : ", ").append(Tyres.NAMES[i]).append(' ').append(Tyres.show(t.kpa[i], tyreFeed.unit()));
+                answer(tyreLine() != null ? tyreLine() : "Your tyres are fine", b.toString(), true);
+                break;
+            }
             case Voice.SPEED:
                 answer(lastSpeed < 0 ? "No GPS yet" : Math.round(lastSpeed * (mph() ? 2.23694f : 3.6f)) + (mph() ? " miles" : " kilometres") + " an hour", said, true);
                 break;
@@ -3102,12 +3121,86 @@ public class MainActivity extends Activity {
         int w = watch.look(SystemClock.elapsedRealtime(), car.live ? car.values.get(CarCodec.COOLANT) : nan, car.live ? car.values.get(CarCodec.RPM) : nan,
                 car.live ? car.values.get(CarCodec.VOLT) : nan);
         if (w != was) Diag.log("car", w == Health.FINE ? "heat and battery fine" : "warning: " + Health.TITLE[w]);
-        if (w != warnSeen) warnSeen = Health.FINE;
-        boolean show = w != Health.FINE && warnSeen == Health.FINE;
-        island.setWarn(show ? Health.TITLE[w] : null, show ? Health.HINT[w] : null);
+        int key = warnKey(), t = tyreFeed.on() ? tyreFeed.tyres.worst() : -1;
+        if (key != warnSeen) warnSeen = Health.FINE;
+        boolean show = key != Health.FINE && warnSeen == Health.FINE;
+        island.setWarn(!show ? null : key < 100 ? Health.TITLE[w] : tyreLine(), !show ? null : key < 100 ? Health.HINT[w] : tyreFeed.tyres.hint(t, tyreFeed.unit()));
         if (watch.again > 0) ui.postDelayed(watchAgain, watch.again + 50);
         if (w != was) renderCar();
     }
+
+    /** Which warning is up, as one number: heat and battery first, then 100 and more for a tyre. */
+    private int warnKey() {
+        int t = watch.now == Health.FINE && tyreFeed.on() ? tyreFeed.tyres.worst() : -1;
+        return t < 0 ? watch.now : 100 + t * 10 + tyreFeed.tyres.state(t);
+    }
+
+    // ---- tyre pressure
+
+    final TyreFeed tyreFeed = new TyreFeed(this);
+
+    /** "Front left tyre is low", or null. */
+    String tyreLine() {
+        int t = tyreFeed.on() ? tyreFeed.tyres.worst() : -1;
+        return t < 0 ? null : Tyres.title(t, tyreFeed.tyres.state(t));
+    }
+
+    void renderTyres() {
+        if (look == null || tyreBox == null || !shows(Board.TYRES)) return;
+        tyreBox.show(tyreFeed.tyres, tyreFeed.unit(), look, !tyreFeed.on() ? "Tyre pressure is off. Tap to turn it on. It needs add-on sensors" : tyreFeed.tyres.any() ? null : "Waiting for the sensors. Most only speak while the wheels turn");
+    }
+
+    void tyresChanged() {
+        tyreFeed.tyres.expire(SystemClock.elapsedRealtime());
+        renderTyres();
+        watchCar();
+        renderCar();
+        pages.tyresChanged();
+    }
+
+    // ---- steering wheel buttons
+
+    Keys wheelKeys = new Keys();
+
+    /** @return true if this button was taught, so nobody else should get it */
+    boolean wheel(KeyEvent e) {
+        String id = Keys.id(e.getKeyCode(), e.getScanCode());
+        Keys.Act x = id == null ? null : wheelKeys.map.get(id);
+        if (x == null) return false;
+        if (e.getAction() != KeyEvent.ACTION_DOWN) return true;
+        if (x.what == Keys.LOUDER || x.what == Keys.SOFTER) {           // these go on while the button is held
+            am.adjustStreamVolume(AudioManager.STREAM_MUSIC, x.what == Keys.LOUDER ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER, resumed ? 0 : AudioManager.FLAG_SHOW_UI);
+            return true;
+        }
+        if (e.getRepeatCount() > 0) return true;
+        Diag.log("keys", id + ": " + Keys.ACTIONS[x.what]);
+        switch (x.what) {
+            case Keys.PLAY: playPause(); break;
+            case Keys.NEXT: skip(true); break;
+            case Keys.PREVIOUS: skip(false); break;
+            case Keys.MUTE: am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_TOGGLE_MUTE, 0); break;
+            case Keys.TALK: inFront(this::talk); break;
+            case Keys.CALL:
+                if (callAnswer != null) fire(callAnswer);
+                else if (callDecline != null) { fire(callDecline); island.setCall(null, false, false); }
+                break;
+            case Keys.READ: if (msgFrom != null) readAloud(msgFrom, msgText); break;
+            case Keys.HOME: if (!resumed) comeBack(); else { pages.close(); if (drawerOpen) hideDrawer(); } break;
+            case Keys.BOARD: inFront(() -> useBoard((boards.indexOf(board()) + 1) % boards.size())); break;
+            case Keys.CAMERA: inFront(this::openCam); break;
+            case Keys.SAVER: inFront(() -> showSaver(true)); break;
+            default: launch(x.arg); break;
+        }
+        return true;
+    }
+
+    private void inFront(Runnable r) {
+        if (resumed) { r.run(); return; }
+        comeBack();
+        ui.postDelayed(() -> { if (resumed) r.run(); }, 1200);
+    }
+
+    void saveKeys() { sp.edit().putString("wheelKeys", wheelKeys.text()).apply(); }
 
     /** "Engine light is on: 2 faults", or null when the car reports none. */
     String faultLine() {
@@ -3165,6 +3258,12 @@ public class MainActivity extends Activity {
             line = fault;
             col = look.warn;
             page = Pages.HEALTH;
+        }
+        String tyre = tyreLine();
+        if (tyre != null && !tyre.equals(line) && (fault == null || !car.live) && (open == null || open.isEmpty())) {
+            line = tyre;
+            col = look.warn;
+            page = Pages.TYRES;
         }
         cardPage = page;
         int t = 0;
@@ -3333,6 +3432,9 @@ public class MainActivity extends Activity {
         clockBox.look(L, k);
         weatherBox.look(L, k);
         renderWeather();
+        tyreBox.setBackground(L.card(dk(36)));
+        tyreBox.setForeground(L.rippleRect(dk(36)));
+        renderTyres();
         statusBox.setBackground(L.card(dp(23)));
         dock.setBackground(L.card(dk(46)));
         gauge.track = L.track;
@@ -4119,6 +4221,7 @@ public class MainActivity extends Activity {
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
         if (saverOn && e.getAction() == KeyEvent.ACTION_DOWN) hideSaver();
+        if (pages.keyHeard(e) || wheel(e)) return true;
         return super.dispatchKeyEvent(e);
     }
 

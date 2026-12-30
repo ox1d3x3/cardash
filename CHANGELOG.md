@@ -3,6 +3,22 @@
 All notable changes to CarDash. Versions follow `MAJOR.MINOR[.PATCH]`; pre-releases are tagged
 `vX.Y-betaN`. Each `## vX.Y` section below becomes the notes of the matching GitHub release.
 
+## v4.5 — not released yet
+
+### Added
+- **Steering wheel buttons** (*Settings → Driving → Steering wheel buttons*): press a button, choose what
+  it does. Music, volume, voice control, calls, reading a message, the next dashboard, the dash cam or
+  any app. With *CarDash buttons* on in Accessibility they also work while maps or another app is in front.
+- **Tyre pressure** (off until you turn it on in *Settings → Driving → Tyre pressure*): pressure and
+  temperature of each wheel from add-on sensors, on a dashboard card and its own page. The island warns
+  when a tyre is low, flat, hot or losing air. Shown in psi, bar or kPa.
+- Works with the common USB receivers for Android car units and two kinds of Bluetooth valve cap, found
+  by themselves. A CAN box file can pass on the car's own readings (`tyre_fl`, `tyre_fr`, `tyre_rl`, `tyre_rr`).
+- Ask for it: "check my tyre pressure".
+
+Some units keep the wheel buttons to themselves and don't pass them on to apps. Readings are kept only
+while CarDash is on screen, so check with a gauge now and then.
+
 ## v4.4 — not released yet
 
 ### Added

@@ -70,6 +70,8 @@ no third-party libraries, an APK under 0.5 MB, and zero frames drawn when nothin
   five dashboards to switch between.
 - **Weather** for where you are, on a card and on the road: when it rains outside, it rains behind your car.
   Off by default. Forecast by [Open-Meteo.com](https://open-meteo.com/), needs internet.
+- **Steering wheel buttons**: teach CarDash what each button does, also while another app is in front
+- **Tyre pressure**: from a USB receiver or Bluetooth valve caps, with a warning on the island when one is low
 - **Speed limits**: the road's limit on a sign beside your speed, also without internet. Australia so far;
   many side streets have none on the map. © OpenStreetMap contributors, Overture Maps Foundation.
 - **Routines**: "when I start the car on weekday mornings, play music and open maps". On Android 10 and
@@ -580,6 +582,11 @@ app/src/main/java/xyz/ox1de/cardash/
 ├── BoardView.java        the picture of it that you drag cards in
 ├── Gauge.java            the ring or bar with the speed
 ├── InfoCard.java         a dashboard card with a line and three figures
+├── Keys.java             which steering wheel button does what
+├── TyreFeed.java         listens to tyre sensors: USB receivers and Bluetooth valve caps
+├── TyrePlug.java         lets Android remember that CarDash may use the USB receiver
+├── TyreView.java         the car from above with a pressure at each wheel
+├── Tyres.java            reads the sensors' messages, and when a tyre is low
 ├── LimitFeed.java        downloads and keeps the speed limits for where you are
 ├── Limits.java           which road you are on, and its limit
 ├── CarCodec.java         CAN box frames, box types, OBD-II decoding
@@ -605,6 +612,8 @@ tools/
 ├── build-local.sh        SDK-free build (aapt2, D8, apksig)
 ├── BoardCheck.java       checks for saved dashboards (run by CI)
 ├── CarCodecCheck.java    checks for the car data reader (run by CI)
+├── KeysCheck.java        checks for the steering wheel buttons (run by CI)
+├── TyresCheck.java       checks for the tyre sensors (run by CI)
 ├── LimitsCheck.java      checks for the speed limits (run by CI)
 ├── limits.py             makes the speed limit files from open map data
 ├── TripLogCheck.java     checks for the trip log (run by CI)
@@ -699,14 +708,17 @@ use the `adb shell cmd notification allow_listener …` command shown there.
 
 ## Limitations
 
-Car data depends on what the car, the CAN box or the plug shares. Reverse gear and steering-wheel
-learning go through each head-unit vendor's private services and are not a public Android API. On
-some units another app already holds the CAN box's port. The speed shown always comes from GPS.
+Car data depends on what the car, the CAN box or the plug shares. Reverse gear goes
+through each head-unit vendor's private services and is not a public Android API. Steering wheel buttons
+work when the unit passes them on as Android keys; some units keep them to themselves. On some units another app already holds the CAN box's port. The speed shown always comes from GPS.
 
 ## Acknowledgements and disclaimer
 
 - DDPAI protocol notes: [hackaday.io project 167990](https://hackaday.io/project/167990) and
   [awexandrr/ddpai-api](https://github.com/awexandrr/ddpai-api).
+- Tyre sensor messages: [Deelife-TPMS](https://git.vhelectronics.com/vhadmin/Deelife-TPMS),
+  [usb-tpms-home-assistant](https://github.com/danderik88/usb-tpms-home-assistant),
+  [andi38/TPMS](https://github.com/andi38/TPMS) and the Home Assistant community.
 - CAN message layouts: [opendbc](https://github.com/commaai/opendbc),
   [smartgauges/canbox](https://github.com/smartgauges/canbox) and
   [morcibacsi/JunsunPSARemote](https://github.com/morcibacsi/JunsunPSARemote). No code was copied.

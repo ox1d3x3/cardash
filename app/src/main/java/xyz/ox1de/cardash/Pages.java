@@ -33,7 +33,7 @@ import java.util.Locale;
  */
 final class Pages {
 
-    static final int NONE = -1, SETTINGS = 0, PERF = 1, CAR = 2, RAW = 3, TRIPS = 4, CARE = 5, HEALTH = 6, RULES = 7, RULE = 8, VOICE = 9, BOARD = 10, WEATHER = 11, LIMITS = 12;
+    static final int NONE = -1, SETTINGS = 0, PERF = 1, CAR = 2, RAW = 3, TRIPS = 4, CARE = 5, HEALTH = 6, RULES = 7, RULE = 8, VOICE = 9, BOARD = 10, WEATHER = 11, LIMITS = 12, TYRES = 13, KEYS = 14;
 
     final MainActivity a;
     final List<Integer> stack = new ArrayList<>();
@@ -145,7 +145,7 @@ final class Pages {
         b.setContentDescription(stack.size() > 1 ? "Back" : "Close");
         b.setOnClickListener(v -> back());
         head.addView(b, new LinearLayout.LayoutParams(k(66), k(66)));
-        TextView t = text(new String[]{"Settings", "Performance", "Car data", "Raw data", "Trips", "Car care", "Car health", "Routines", "Routine", "Voice control", "Your dashboard", "Weather", "Speed limits"}[top()], 30, L.text, true);
+        TextView t = text(new String[]{"Settings", "Performance", "Car data", "Raw data", "Trips", "Car care", "Car health", "Routines", "Routine", "Voice control", "Your dashboard", "Weather", "Speed limits", "Tyre pressure", "Wheel buttons"}[top()], 30, L.text, true);
         t.setPadding(k(8), 0, 0, 0);
         head.addView(t);
         LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(MATCH, k(66));
@@ -158,7 +158,7 @@ final class Pages {
         bl.topMargin = k(10);
         root.addView(body, bl);
 
-        View left = top() == SETTINGS ? sections() : top() == PERF ? unitCard() : top() == TRIPS ? tripCard() : top() == CARE ? careCard() : top() == HEALTH ? healthCard() : top() == RULES ? rulesCard() : top() == RULE ? ruleCard() : top() == VOICE ? voiceCard() : top() == BOARD ? boardCard() : top() == WEATHER ? weatherCard() : top() == LIMITS ? limitsCard() : carCard();
+        View left = top() == SETTINGS ? sections() : top() == PERF ? unitCard() : top() == TRIPS ? tripCard() : top() == CARE ? careCard() : top() == HEALTH ? healthCard() : top() == RULES ? rulesCard() : top() == RULE ? ruleCard() : top() == VOICE ? voiceCard() : top() == BOARD ? boardCard() : top() == WEATHER ? weatherCard() : top() == LIMITS ? limitsCard() : top() == TYRES ? tyreCard() : top() == KEYS ? keysCard() : carCard();
         LinearLayout.LayoutParams ll = a.port ? new LinearLayout.LayoutParams(MATCH, WRAP) : new LinearLayout.LayoutParams(k(top() == SETTINGS ? 300 : 420), MATCH);
         body.addView(left, ll);
         listScroll = new ScrollView(a);
@@ -184,6 +184,8 @@ final class Pages {
             case BOARD: boardRows(); break;
             case WEATHER: weatherRows(); break;
             case LIMITS: limitsRows(); break;
+            case TYRES: tyreRows(); break;
+            case KEYS: keysRows(); break;
             default: rawRows(); break;
         }
         FrameLayout.LayoutParams fl = new FrameLayout.LayoutParams(MATCH, MATCH);
@@ -330,6 +332,10 @@ final class Pages {
                 int al = sp.getInt("alert", 0);
                 row("Speed alert", al == 0 ? "Off" : "Above " + al + " " + a.unitName(), a::pickAlert);
                 row("Speed limits", a.limitFeed.on() ? "On" : "Off. The road's limit beside your speed", () -> open(LIMITS));
+                String ty = a.tyreLine();
+                row("Tyre pressure", ty != null ? ty : a.tyreFeed.on() ? "On" : "Off. From sensors you add to the wheels", ty != null ? a.look.warn : a.look.text2, () -> open(TYRES));
+                int wk = a.wheelKeys.map.size();
+                row("Steering wheel buttons", wk == 0 ? "Teach CarDash what each one does" : wk == 1 ? "1 button taught" : wk + " buttons taught", () -> open(KEYS));
                 row("Weather", a.weatherOn() ? "On" : "Off. The forecast for where you are, and rain on the road", () -> open(WEATHER));
                 row("Trips", a.tripsOn() ? "On" : "Off. Distance, time and where the car stands", () -> open(TRIPS));
                 String due = a.serviceDue();
@@ -1427,5 +1433,154 @@ final class Pages {
         toggle("Beep", "Once each time you go over", "limitBeep", false, null);
         long kb = a.limitFeed.kept() / 1024;
         row("Works without internet", kb == 0 ? "Each area of about 200 km is downloaded once, usually under 5 MB" : String.format(Locale.US, "%.1f MB kept on this unit. New areas download as you reach them", kb / 1024f), null);
+    }
+
+    // ------------------------------------------------------------------ tyre pressure
+
+    private final Runnable tyreDraw = this::tyreDrawn;
+    private boolean tyreWaits;
+    private void tyreDrawn() { tyreWaits = false; if (top() == TYRES) refresh(); }
+
+    /** Sensors can speak many times a second: the page follows every two. */
+    void tyresChanged() {
+        if (top() != TYRES || tyreWaits) return;
+        tyreWaits = true;
+        a.ui.postDelayed(tyreDraw, 2000);
+    }
+
+    private View tyreCard() {
+        final TyreFeed f = a.tyreFeed;
+        LinearLayout c = card();
+        String bad = a.tyreLine();
+        int n = 0;
+        for (int i = 0; i < 4; i++) if (f.tyres.known(i)) n++;
+        c.addView(text(!f.on() ? "Tyre pressure is off" : bad != null ? bad : n == 0 ? "Waiting for the sensors" : n < 4 ? n + " of 4 tyres read" : "All tyres are fine", 26, bad != null ? a.look.warn : a.look.text, true));
+        TyreView v = new TyreView(a);
+        v.show(f.tyres, f.unit(), a.look, null);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(MATCH, k(190));
+        p.topMargin = k(16);
+        c.addView(v, p);
+        TextView t = text(bad != null ? f.tyres.hint(f.tyres.worst(), f.unit()) : "Most sensors only speak while the wheels turn, so the first numbers can take a few minutes of driving.", 19, a.look.text2, false);
+        t.setPadding(0, k(14), 0, 0);
+        c.addView(t);
+        return c;
+    }
+
+    private void tyreRows() {
+        final TyreFeed f = a.tyreFeed;
+        final SharedPreferences sp = a.sp;
+        toggle("Tyre pressure", "From a USB receiver or Bluetooth valve caps. Low tyres show on the island", a.look.text2, f.on(), f::turn);
+        if (!f.on()) {
+            row("Which sensors work", "USB receivers sold for Android car units, with four sensors. Or Bluetooth valve caps that show up as TPMS1 to TPMS4, or as BR. The car's own dashboard warning light is separate, and stays as it is", null);
+            return;
+        }
+        row("USB receiver", f.usb.isEmpty() ? "None plugged in" : f.usb, null);
+        String no = f.capTrouble();
+        if (no != null) row("Valve caps", no, null);
+        long now = android.os.SystemClock.elapsedRealtime();
+        int shown = 0;
+        for (final TyreFeed.Cap c : f.caps.values()) {
+            final Integer w = f.spots.get(c.address);
+            if (w == null && now - c.at > 10 * 60_000L) continue;
+            shown++;
+            String end = c.address.substring(Math.max(0, c.address.length() - 5));
+            row(w != null ? Tyres.NAMES[w] + " valve cap" : "Valve cap " + end, Tyres.show(c.last.kpa, f.unit()) + " " + Tyres.UNITS[f.unit()] + ", " + Math.round(c.last.temp) + " \u00b0C"
+                    + (c.last.battery ? ", its battery is nearly empty" : "") + (w == null ? ". Tap if it is yours, to say which wheel" : ""), w == null || c.last.battery ? a.look.warn : a.look.text2, () -> pickWheel(c));
+        }
+        if (no == null && shown == 0) row("Valve caps", "None heard yet. Screw one on, or let a little air out, and it speaks up", null);
+        row("Front tyres should have", Tyres.show(f.tyres.front, f.unit()) + " " + Tyres.UNITS[f.unit()] + ". The right number is on the sticker in the driver's door", () -> pickPressure("Front tyres", "tyreFront", f.tyres.front));
+        row("Rear tyres should have", Tyres.show(f.tyres.rear, f.unit()) + " " + Tyres.UNITS[f.unit()], () -> pickPressure("Rear tyres", "tyreRear", f.tyres.rear));
+        row("Unit", Tyres.UNITS[f.unit()], () -> { sp.edit().putInt("tyreUnit", (f.unit() + 1) % 3).apply(); a.tyresChanged(); });
+        if (!a.board().has(Board.TYRES)) row("Put it on the dashboard", "Adds the tyre card", () -> {
+            if (!a.board().show(Board.TYRES, true)) { a.toast("Three cards fit. Turn one off first"); open(BOARD); return; }
+            a.saveBoards();
+        });
+        row("When it warns", "A fifth under what a tyre should have, when it loses air fast, or above 90 \u00b0C. A USB receiver repeats the last number of a sensor that has died, so check with a gauge now and then", null);
+    }
+
+    private void pickWheel(final TyreFeed.Cap c) {
+        final boolean has = a.tyreFeed.spots.containsKey(c.address);
+        String[] n = java.util.Arrays.copyOf(Tyres.NAMES, has ? 5 : 4);
+        if (has) n[4] = "Not mine, or taken off";
+        new AlertDialog.Builder(a, a.dlg()).setTitle(c.last.wheel >= 0 ? "Which wheel? It is marked " + (c.last.wheel + 1) : "Which wheel is it on?")
+                .setItems(n, (d, w) -> a.tyreFeed.place(c.address, w > 3 ? -1 : w)).setNegativeButton("Cancel", null).show();
+    }
+
+    private void pickPressure(String title, final String key, float cur) {
+        final TyreFeed f = a.tyreFeed;
+        final int from = 24, n = 57;                     // psi steps: 24 to 80
+        String[] s = new String[n];
+        int was = -1;
+        for (int i = 0; i < n; i++) {
+            float kpa = (from + i) * 6.894757f;
+            s[i] = f.unit() == Tyres.BAR ? String.format(Locale.US, "%.2f bar", kpa / 100) : Tyres.show(kpa, f.unit()) + " " + Tyres.UNITS[f.unit()];
+            if (Math.abs(kpa - cur) < 3.5f) was = i;
+        }
+        new AlertDialog.Builder(a, a.dlg()).setTitle(title).setSingleChoiceItems(s, was, (d, w) -> {
+            d.dismiss();
+            float kpa = (from + w) * 6.894757f;
+            if (key.equals("tyreFront")) f.tyres.front = kpa; else f.tyres.rear = kpa;
+            a.sp.edit().putFloat(key, kpa).apply();
+            a.tyresChanged();
+        }).setNegativeButton("Cancel", null).show();
+    }
+
+    // ------------------------------------------------------------------ steering wheel buttons
+
+    private String heardKey;
+
+    /** With this page open, a button press teaches instead of acting. */
+    boolean keyHeard(android.view.KeyEvent e) {
+        if (top() != KEYS) return false;
+        String id = Keys.id(e.getKeyCode(), e.getScanCode());
+        if (id == null) return false;
+        if (e.getAction() == android.view.KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) { heardKey = id; refresh(); teachKey(id); }
+        return true;
+    }
+
+    private static String keyName(String id) { return Keys.name(id, id.startsWith("k") ? android.view.KeyEvent.keyCodeToString(Integer.parseInt(id.substring(1))) : null); }
+
+    private String actName(Keys.Act x) {
+        if (x.what != Keys.OPEN) return Keys.ACTIONS[x.what];
+        for (MainActivity.AppEntry p : a.apps) if (p.pkg.equals(x.arg)) return "Open " + p.label;
+        return "Open " + x.arg;
+    }
+
+    private void teachKey(final String id) {
+        final boolean has = a.wheelKeys.map.containsKey(id);
+        String[] n = java.util.Arrays.copyOf(Keys.ACTIONS, Keys.ACTIONS.length + (has ? 1 : 0));
+        if (has) n[n.length - 1] = "Forget this button";
+        new AlertDialog.Builder(a, a.dlg()).setTitle(keyName(id) + " should").setItems(n, (d, w) -> {
+            if (w == Keys.OPEN) { a.pickApp("App for this button", null, false, p -> { if (p != null) setKey(id, new Keys.Act(w, p)); }); return; }
+            setKey(id, w < Keys.ACTIONS.length ? new Keys.Act(w, null) : null);
+        }).setNegativeButton("Cancel", null).show();
+    }
+
+    private void setKey(String id, Keys.Act x) {
+        if (x == null) a.wheelKeys.map.remove(id); else a.wheelKeys.map.put(id, x);
+        a.saveKeys();
+        refresh();
+    }
+
+    private View keysCard() {
+        LinearLayout c = card();
+        c.addView(text(heardKey == null ? "Press a button on your steering wheel" : "Heard: " + keyName(heardKey), 26, a.look.text, true));
+        TextView t = text("Then choose what it does. Park first. Back and home stay as they are, so you can always get out.", 19, a.look.text2, false);
+        t.setPadding(0, k(12), 0, 0);
+        c.addView(t);
+        c.addView(new View(a), lp(1, a.port ? k(16) : 0, a.port ? 0 : 1f));
+        c.addView(text("Nothing happens? Then your unit keeps the buttons to itself. Look for a steering wheel or key learning app that came with it, and set the button there to a music key: CarDash can hear that.", 17, a.look.text2, false));
+        return c;
+    }
+
+    private void keysRows() {
+        if (a.wheelKeys.map.isEmpty()) row("No buttons taught yet", "Until you teach one, every button does what it always did", null);
+        for (final java.util.Map.Entry<String, Keys.Act> e : a.wheelKeys.map.entrySet()) row(keyName(e.getKey()), actName(e.getValue()), () -> teachKey(e.getKey()));
+        boolean ev = a.sp.getBoolean("keysEverywhere", false);
+        toggle("Also while another app is in front", "Such as maps. Needs CarDash buttons turned on in Accessibility", a.look.text2, ev, on -> {
+            a.sp.edit().putBoolean("keysEverywhere", on).apply();
+            if (on && !KeysService.enabled(a)) a.showKeysSetup(); else KeysService.watchKeys(on);
+        });
+        if (ev && !KeysService.enabled(a)) row("CarDash buttons are off", "Tap to turn them on. Until then the buttons work only on the dashboard", a.look.warn, a::showKeysSetup);
     }
 }
