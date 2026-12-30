@@ -3,6 +3,23 @@
 All notable changes to CarDash. Versions follow `MAJOR.MINOR[.PATCH]`; pre-releases are tagged
 `vX.Y-betaN`. Each `## vX.Y` section below becomes the notes of the matching GitHub release.
 
+## v4.8 — not released yet
+
+### Added
+- **Heat guard**: when the unit gets very hot (92 °C, twice in a row), CarDash draws less: fewer frames and
+  no raindrops. At 100 °C the road stands still. All of it comes back by itself once the unit has cooled
+  down. The speed, warnings and camera are never touched. Units that share no temperature work as before.
+
+### Fixed
+- Downloading speed limits or the weather over a slow connection no longer holds up "Back to Android Auto"
+  and the app icons.
+- Speed limits are read straight from storage instead of being kept in memory, up to 4 MB less.
+- Trips, fill-ups and services are saved without holding up the screen, and are safely on the storage
+  before the old file goes, in case the power cuts out at that moment.
+- Closing CarDash while it was still working in the background could crash it.
+- Switching the moving road off while driving slowly no longer flashes the brake lights.
+- Coming back after a whole night no longer searches the whole night's app history.
+
 ## v4.7 — not released yet
 
 ### Changed

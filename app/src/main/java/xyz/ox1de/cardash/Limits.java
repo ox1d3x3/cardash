@@ -1,5 +1,6 @@
 package xyz.ox1de.cardash;
 
+import java.nio.ByteBuffer;
 import java.util.Arrays;
 
 /**
@@ -15,7 +16,7 @@ final class Limits {
 
     static int e5(double d) { return (int) Math.round(d * 1e5); }
 
-    private byte[] file;
+    private ByteBuffer file;                       // read straight from storage: a block can be 4 MB
     private String name;                       // the block that is loaded
     private long cell = Long.MIN_VALUE;        // the cell that is unpacked
     private int[][] road = {};                 // latitude, longitude, latitude...
@@ -32,24 +33,26 @@ final class Limits {
     boolean has(String block) { return block.equals(name); }
 
     /** @return false if this isn't a block file */
-    boolean load(String block, byte[] b) {
+    boolean load(String block, byte[] b) { return load(block, b == null ? null : ByteBuffer.wrap(b)); }
+
+    boolean load(String block, ByteBuffer b) {
         cell = Long.MIN_VALUE;
         road = new int[0][];
         name = block;
         file = null;
         if (b == null) return false;
-        if (b.length < 6 || b[0] != 'C' || b[1] != 'D' || b[2] != 'L' || b[3] != '1' || b.length < 6 + 6 * u16(b, 4)) return false;
+        if (b.capacity() < 6 || b.get(0) != 'C' || b.get(1) != 'D' || b.get(2) != 'L' || b.get(3) != '1' || b.capacity() < 6 + 6 * u16(b, 4)) return false;
         file = b;
         return true;
     }
 
     void reset() { now = next = seen = lost = 0; last = -1; }
 
-    private static int u16(byte[] b, int i) { return (b[i] & 255) << 8 | b[i + 1] & 255; }
-    private static int i32(byte[] b, int i) { return u16(b, i) << 16 | u16(b, i + 2); }
+    private static int u16(ByteBuffer b, int i) { return (b.get(i) & 255) << 8 | b.get(i + 1) & 255; }
+    private static int i32(ByteBuffer b, int i) { return u16(b, i) << 16 | u16(b, i + 2); }
 
     private int p;
-    private int var() { int v = 0, s = 0, x; do { x = file[p++]; v |= (x & 127) << s; s += 7; } while (x < 0); return v; }
+    private int var() { int v = 0, s = 0, x; do { x = file.get(p++); v |= (x & 127) << s; s += 7; } while (x < 0); return v; }
     private int zig() { int v = var(); return v >>> 1 ^ -(v & 1); }
 
     private void unpack(int la, int lo) {
@@ -73,8 +76,8 @@ final class Limits {
             int[][] r = new int[n][];
             int[] f = new int[n], l = new int[n];
             for (int i = 0; i < n; i++) {
-                f[i] = file[p++];
-                l[i] = file[p++] & 255;
+                f[i] = file.get(p++);
+                l[i] = file.get(p++) & 255;
                 int[] q = new int[var() * 2];
                 int y = row * CELL, x = col * CELL;
                 for (int k = 0; k < q.length; k += 2) { q[k] = y += zig(); q[k + 1] = x += zig(); }

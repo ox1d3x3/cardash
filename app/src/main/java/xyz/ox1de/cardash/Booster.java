@@ -171,7 +171,7 @@ final class Booster {
         try {
             android.app.usage.UsageStatsManager usm = ctx.getSystemService(android.app.usage.UsageStatsManager.class);
             long now = System.currentTimeMillis();
-            android.app.usage.UsageEvents l = usm.queryEvents(now - ms - 10_000, now + 1000);
+            android.app.usage.UsageEvents l = usm.queryEvents(now - Math.min(ms, 12 * 3600_000L) - 10_000, now + 1000);
             android.app.usage.UsageEvents.Event e = new android.app.usage.UsageEvents.Event();
             while (l != null && l.hasNextEvent()) {
                 l.getNextEvent(e);

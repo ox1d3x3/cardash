@@ -4,18 +4,21 @@ import android.location.Location;
 import android.os.SystemClock;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.nio.file.Files;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.util.HashMap;
 import java.util.Map;
 
 /**
  * Keeps the speed limit block for where you are: fetched once from the project's "speed-data" branch, then
  * read from this unit's storage, so the limits also work without internet. Called on the UI thread; files
- * and the network are handled on the background thread.
+ * and the network are handled on the thread for slow things.
  */
 final class LimitFeed {
     private static final String BASE = "https://raw.githubusercontent.com/" + Updater.REPO + "/speed-data/";
@@ -52,9 +55,9 @@ final class LimitFeed {
         tried = 0;
         limits.reset();
         if (!on) {
-            limits.load("", null);
+            limits.load("", (ByteBuffer) null);
             state = WAITING;
-            a.bg.execute(() -> { File[] l = new File(a.getFilesDir(), "speed").listFiles(); if (l != null) for (File f : l) //noinspection ResultOfMethodCallIgnored
+            a.net.execute(() -> { File[] l = new File(a.getFilesDir(), "speed").listFiles(); if (l != null) for (File f : l) //noinspection ResultOfMethodCallIgnored
                 f.delete(); });
         }
         a.showLimit();
@@ -77,27 +80,25 @@ final class LimitFeed {
         tried = now;
         final boolean net = a.cm != null && a.cm.getActiveNetwork() != null;
         final File f = file(block);
-        a.bg.execute(() -> {
-            byte[] got = null;
+        a.net.execute(() -> {
+            ByteBuffer got = null;
             int end;
             try {
-                if (f.exists()) got = Files.readAllBytes(f.toPath());
+                if (f.exists()) got = map(f);
                 boolean stale = got != null && Math.abs(System.currentTimeMillis() - f.lastModified()) > RENEW;
                 if (got != null && !stale) end = READY;
                 else if (!net) end = got != null ? READY : NO_NET;
                 else {
                     try {
-                        if (index == null) index = readIndex(new String(get("index.txt", 1 << 20), "UTF-8"));
+                        if (index == null) index = readIndex(text("index.txt"));
                         Integer size = index.get(block);
                         if (size == null) end = got != null ? READY : NONE;
-                        else if (got != null && got.length == size) { //noinspection ResultOfMethodCallIgnored
+                        else if (got != null && got.capacity() == size) { //noinspection ResultOfMethodCallIgnored
                             f.setLastModified(System.currentTimeMillis()); end = READY; }
                         else {
                             a.ui.post(() -> { state = LOADING; a.pages.limitsChanged(); });
-                            byte[] b = get(block + ".lim", 40 << 20);
-                            if (b.length != size) throw new java.io.IOException("incomplete");
-                            save(f, b);
-                            got = b;
+                            save(f, block + ".lim", size);
+                            got = map(f);
                             end = READY;
                         }
                     } catch (Exception e) {
@@ -109,7 +110,7 @@ final class LimitFeed {
                 Diag.log("limits", "not fetched (" + e.getClass().getSimpleName() + ")");
                 end = NO_NET;
             }
-            final byte[] b = got;
+            final ByteBuffer b = got;
             final int s = end;
             a.ui.post(() -> {
                 busy = false;
@@ -118,17 +119,24 @@ final class LimitFeed {
                 state = s;
                 if (s == READY && !limits.load(block, b)) { state = NO_NET; fails++; //noinspection ResultOfMethodCallIgnored
                     f.delete(); }
-                if (s == NONE) limits.load(block, null);
-                Diag.log("limits", "block " + block + (s == READY ? ", " + b.length / 1024 + " KB" : s == NONE ? ": no data" : ": not here yet"));
+                if (s == NONE) limits.load(block, (ByteBuffer) null);
+                Diag.log("limits", "block " + block + (s == READY ? ", " + b.capacity() / 1024 + " KB" : s == NONE ? ": no data" : ": not here yet"));
                 a.pages.limitsChanged();
             });
         });
     }
 
-    private static void save(File f, byte[] b) throws java.io.IOException {
+    /** The file as it lies in storage: Android reads the few pages needed and keeps nothing else in memory. */
+    private static ByteBuffer map(File f) throws java.io.IOException {
+        try (FileInputStream in = new FileInputStream(f); FileChannel c = in.getChannel()) { return c.map(FileChannel.MapMode.READ_ONLY, 0, c.size()); }
+    }
+
+    /** Straight into a file beside it, swapped in once it is all there. */
+    private static void save(File f, String name, int size) throws java.io.IOException {
         File dir = f.getParentFile(), part = new File(f.getPath() + ".part");
         if (!dir.isDirectory() && !dir.mkdirs()) throw new java.io.IOException("no folder");
-        try (FileOutputStream o = new FileOutputStream(part)) { o.write(b); o.getFD().sync(); }
+        try (FileOutputStream o = new FileOutputStream(part)) { get(name, size, o); o.getFD().sync(); }
+        if (part.length() != size) throw new java.io.IOException("incomplete");
         if (!part.renameTo(f)) throw new java.io.IOException("can't save");
     }
 
@@ -141,7 +149,13 @@ final class LimitFeed {
         return m;
     }
 
-    private static byte[] get(String name, int most) throws java.io.IOException {
+    private static String text(String name) throws java.io.IOException {
+        java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream(1 << 14);
+        get(name, 1 << 20, o);
+        return o.toString("UTF-8");
+    }
+
+    private static void get(String name, int most, OutputStream o) throws java.io.IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(BASE + name).openConnection();
         c.setConnectTimeout(15000);
         c.setReadTimeout(30000);
@@ -149,10 +163,9 @@ final class LimitFeed {
         try {
             if (c.getResponseCode() != 200) throw new java.io.IOException("HTTP " + c.getResponseCode());
             try (InputStream in = c.getInputStream()) {
-                java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream(1 << 16);
                 byte[] buf = new byte[32768];
-                for (int n; (n = in.read(buf)) > 0; ) { o.write(buf, 0, n); if (o.size() > most) throw new java.io.IOException("too big"); }
-                return o.toByteArray();
+                int all = 0;
+                for (int n; (n = in.read(buf)) > 0; ) { if ((all += n) > most) throw new java.io.IOException("too big"); o.write(buf, 0, n); }
             }
         } finally {
             c.disconnect();

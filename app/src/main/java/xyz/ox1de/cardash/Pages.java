@@ -409,7 +409,7 @@ final class Pages {
     }
 
     private int loadNow() {
-        return load(!Pace.half(), a.roadMoves(), a.sp.getBoolean("island", true), a.car.source() != CarLink.OFF, a.blurOn(), a.dashLayout());
+        return load(!Pace.usual(), a.sp.getBoolean("roadMove", true), a.sp.getBoolean("island", true), a.car.source() != CarLink.OFF, a.blurOn(), a.dashLayout());
     }
 
     private View unitCard() {
@@ -423,7 +423,7 @@ final class Pages {
         fact(c, "Memory", String.format(Locale.US, a.unit.ramGb == Math.rint(a.unit.ramGb) ? "%.0f GB" : "%.1f GB", a.unit.ramGb));
         fact(c, "Android", Build.VERSION.RELEASE);
         float t = Unit.temperature(a);
-        fact(c, "Temperature now", Float.isNaN(t) ? "Not shared by this unit" : Math.round(t) + " °C");
+        fact(c, "Temperature now", Float.isNaN(t) ? "Not shared by this unit" : Math.round(t) + " °C" + (Pace.heat.level > Heat.FINE ? ", so it draws less" : ""));
         c.addView(new View(a), lp(1, a.port ? k(20) : 0, a.port ? 0 : 1f));
         int load = loadNow();
         LinearLayout r = new LinearLayout(a);
@@ -457,12 +457,12 @@ final class Pages {
     private void perf() {
         final SharedPreferences sp = a.sp;
         final Look L = a.look;
-        final boolean sixty = !Pace.half(), road = a.roadMoves(), isl = sp.getBoolean("island", true), link = a.car.source() != CarLink.OFF,
+        final boolean sixty = !Pace.usual(), road = sp.getBoolean("roadMove", true), isl = sp.getBoolean("island", true), link = a.car.source() != CarLink.OFF,
                 glass = a.blurOn(), cam = a.dashLayout();
         toggle("Dynamic island", "Light. Draws only while it changes", L.text2, isl,
                 on -> { if (on) ask("Dynamic island", load(sixty, road, true, link, glass, cam), null, () -> a.setIsland(true)); else a.setIsland(false); });
         toggle("Moving road", road ? "The biggest cost while driving" : "Off: a still picture of your car", L.text2, road, on -> {
-            Runnable r = () -> { sp.edit().putBoolean("roadMove", on).apply(); a.renderSpeed(a.lastSpeed); };
+            Runnable r = () -> { sp.edit().putBoolean("roadMove", on).apply(); a.roadChanged(); };
             if (on) ask("Moving road", load(sixty, true, isl, link, glass, cam), null, r); else r.run();
         });
         heavy("60 frames a second", sixty ? Pace.mode == Pace.AUTO ? "Chosen automatically, it holds it well" : "Forced on" : "30 now, steady and cooler", sixty, on -> {

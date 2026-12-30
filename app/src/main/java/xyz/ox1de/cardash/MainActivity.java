@@ -72,7 +72,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 public class MainActivity extends Activity {
@@ -90,6 +92,8 @@ public class MainActivity extends Activity {
     final Handler ui = new Handler(Looper.getMainLooper());
     /** Background work (app icons, badge import, …) at background priority: never steals CPU from an animation. */
     final ExecutorService bg = lowPriority("cardash-bg");
+    /** The internet, which can take half a minute: apart, so nothing on the screen has to wait for it. */
+    final ExecutorService net = lowPriority("cardash-net");
 
     SharedPreferences sp;
     PackageManager pm;
@@ -173,10 +177,11 @@ public class MainActivity extends Activity {
     final ExecutorService artEx = lowPriority("art");
 
     static ExecutorService lowPriority(final String name) {
-        return Executors.newSingleThreadExecutor(r -> new Thread(() -> {
+        // work that arrives after the shutdown is dropped: the usual answer, an exception, would close the app
+        return new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, new LinkedBlockingQueue<>(), r -> new Thread(() -> {
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
             r.run();
-        }, name));
+        }, name), new ThreadPoolExecutor.DiscardPolicy());
     }
     long duration;
     boolean needAccess, resumed, locating, draggingVol, receiversOn;
@@ -523,6 +528,7 @@ public class MainActivity extends Activity {
         try { cm.unregisterNetworkCallback(netCb); } catch (Exception ignored) { }
         ui.removeCallbacksAndMessages(null);
         bg.shutdownNow();
+        net.shutdownNow();
         artEx.shutdownNow();
         updater.ex.shutdown();
         if (InstallReceiver.active == updater) InstallReceiver.active = null;
@@ -1181,7 +1187,29 @@ public class MainActivity extends Activity {
     String unitName() { return mph() ? "mph" : "km/h"; }
 
     /** Off = a still picture of the car: nothing is redrawn while driving. */
-    boolean roadMoves() { return sp.getBoolean("roadMove", true); }
+    boolean roadMoves() { return sp.getBoolean("roadMove", true) && Pace.heat.level < Heat.HOT; }
+
+    /** The road starts or stops without the car doing so: forget the last speeds, or it looks like hard braking. */
+    void roadChanged() {
+        drive.setSpeed(-1);
+        renderSpeed(lastSpeed);
+    }
+
+    /** Twice a minute: draws less while the unit is very hot, and as usual again once it has cooled down. */
+    private void feelHeat() {
+        bg.execute(() -> {
+            final float t = Unit.temperature(this);
+            ui.post(() -> {
+                int was = Pace.heat.level;
+                if (!resumed || !Pace.heat.look(t)) return;
+                int now = Pace.heat.level;
+                Diag.log("perf", "heat " + Math.round(t) + " \u00b0C: " + (now == Heat.FINE ? "as usual again" : now == Heat.WARM ? "drawing less" : "the road stands still"));
+                if (now == Heat.HOT) toast("This unit is very hot, so the road stands still until it cools down");
+                if (was == Heat.HOT || now == Heat.HOT) roadChanged();
+                renderWeather();
+            });
+        });
+    }
 
     boolean mph() { return sp.getBoolean("mph", false); }
 
@@ -3032,7 +3060,7 @@ public class MainActivity extends Activity {
         skyBusy = true;
         skyTried = now;
         final String url = Weather.url(lat, lon);
-        bg.execute(() -> {
+        net.execute(() -> {
             String got = null;
             Weather w = null;
             String wrong = null;
@@ -3118,6 +3146,7 @@ public class MainActivity extends Activity {
         if (kind == Weather.CLOUDY) gloom = 0.7f;
         else if (kind == Weather.FOG) { gloom = 0.8f; fog = 0.92f; }
         else if (kind >= Weather.RAIN) { fall = Weather.force(sky.code); gloom = 0.7f + 0.3f * fall; fog = 0.2f + 0.3f * fall; }
+        if (Pace.heat.level > Heat.FINE) fall = 0;             // wet and grey still, but no drops to draw
         drive.fallStill = unit.tier != Unit.LIGHT;
         drive.setWeather(gloom, fog, fall, kind == Weather.SNOW);
         pages.weatherChanged();
@@ -4522,7 +4551,8 @@ public class MainActivity extends Activity {
 
     final Runnable ramTick = new RamTick();
     class RamTick implements Runnable {
-        @Override public void run() { updateRam(); ui.postDelayed(this, 15_000); }
+        @Override public void run() { updateRam(); if (heatTurn = !heatTurn) feelHeat(); ui.postDelayed(this, 15_000); }
+        private boolean heatTurn;
     }
 
     final Runnable homeClean = new HomeClean();

@@ -453,6 +453,8 @@ CarDash is built to cost nothing when nothing changes.
   other units start at 60 and settle on 30 if it can't be held while the road is moving. Applies
   to the road, the screensaver's car and cat, the cloud drift and the stars; menus and fades always
   follow the display.
+- **Heat guard.** Twice a minute CarDash reads the unit's temperature. From 92 °C it draws fewer frames and no
+  raindrops, from 100 °C the road stands still, and it all comes back once the unit has cooled down.
 - **Shapes the old GPU renderer draws fast.** Android 8.1 and older draw with HWUI's OpenGL renderer,
   where every `drawPath` is rasterised on the CPU into a texture and uploaded. The road's buildings,
   windows and lane dashes change shape every frame, so there each one is drawn as a plain
@@ -576,6 +578,7 @@ app/src/main/java/xyz/ox1de/cardash/
 ├── CarLink.java          finds and reads a CAN box or OBD-II plug
 ├── TripLog.java, TripService.java, Qr.java   trips, fuel, service reminders, parking code
 ├── Health.java           fault codes in plain words, heat and battery watch
+├── Heat.java             draws less while the unit itself is very hot
 ├── Routines.java         the owner's rules and when they are due
 ├── Voice.java            turns a spoken sentence into an order
 ├── Weather.java          what the forecast means for a drive

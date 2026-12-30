@@ -28,7 +28,10 @@ public class TripService extends Service {
 
     /** The one trip log of this process. Main thread only. */
     static TripLog log(Context c) {
-        if (log == null) log = new TripLog(new File(c.getFilesDir(), "trips"));
+        if (log == null) {
+            log = new TripLog(new File(c.getFilesDir(), "trips"));
+            log.disk = MainActivity.lowPriority("trips");
+        }
         return log;
     }
 

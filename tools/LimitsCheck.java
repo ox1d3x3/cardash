@@ -63,7 +63,7 @@ public final class LimitsCheck {
         at(-31.9948, 114.001);
         is("a loose fix 22 m off still counts", go(l, 3, 15, 0, 15) + l.limit(), "60");
         is("empty cell", go(l, 1, 0, 0, 5) + new Limits().fix(-31.5, 114.5, 0, 5), "false");
-        is("not a block", new Limits().load("x", new byte[]{1, 2, 3}) + " " + new Limits().load("x", null), "false false");
+        is("not a block", new Limits().load("x", new byte[]{1, 2, 3}) + " " + new Limits().load("x", (byte[]) null), "false false");
         Limits cut = new Limits();
         cut.load("-32_114", java.util.Arrays.copyOf(f, f.length - 60));
         at(-31.995, 114.0);

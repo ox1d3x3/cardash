@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.Executor;
 
 /**
  * Trips, fill-ups and service reminders. Plain Java, no Android: tools/TripLogCheck.java runs it as is.
@@ -19,7 +20,7 @@ import java.util.Locale;
  *
  * Times come from the GPS, because a head unit's own clock can be wrong for minutes after it starts.
  * CarDash can also be closed at any moment, so the running trip is written down every 15 seconds.
- * All calls on the main thread.
+ * All calls on the main thread; the writing itself is handed to {@link #disk}, one job after another.
  */
 final class TripLog {
 
@@ -99,6 +100,7 @@ final class TripLog {
     interface Watcher { void tripChanged(); }
 
     final File dir;
+    Executor disk = Runnable::run;             // slow storage must not hold up the screen: TripService gives a thread
     final List<Trip> trips = new ArrayList<>();
     final List<Fill> fills = new ArrayList<>();
     final List<Job> jobs = new ArrayList<>();
@@ -292,9 +294,12 @@ final class TripLog {
     }
 
     private void append(String name, String line) {
-        try (FileOutputStream o = new FileOutputStream(new File(dir, name), true)) {
-            o.write((line + "\n").getBytes(StandardCharsets.UTF_8));
-        } catch (IOException ignored) { }
+        disk.execute(() -> {
+            try (FileOutputStream o = new FileOutputStream(new File(dir, name), true)) {
+                o.write((line + "\n").getBytes(StandardCharsets.UTF_8));
+                o.getFD().sync();
+            } catch (IOException ignored) { }
+        });
     }
 
     /** Written beside the old file, then swapped in: a power cut leaves one or the other, never half. */
@@ -302,9 +307,12 @@ final class TripLog {
         File tmp = new File(dir, name + ".new");
         StringBuilder b = new StringBuilder();
         for (String s : lines) b.append(s).append('\n');
-        try (FileOutputStream o = new FileOutputStream(tmp)) {
-            o.write(b.toString().getBytes(StandardCharsets.UTF_8));
-        } catch (IOException e) { return; }
-        tmp.renameTo(new File(dir, name));
+        disk.execute(() -> {
+            try (FileOutputStream o = new FileOutputStream(tmp)) {
+                o.write(b.toString().getBytes(StandardCharsets.UTF_8));
+                o.getFD().sync();                                       // really on the storage before the old one goes
+            } catch (IOException e) { return; }
+            tmp.renameTo(new File(dir, name));
+        });
     }
 }
