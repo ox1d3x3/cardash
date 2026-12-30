@@ -269,7 +269,10 @@ public class MainActivity extends Activity {
         clockBox = new InfoCard(this);
         rightCol.addView(tripBox);
         rightCol.addView(clockBox);
-        for (View v : new View[]{tripBox, clockBox, carCard}) v.setOnLongClickListener(x -> { pages.open(Pages.BOARD); return true; });
+        weatherBox = new InfoCard(this);
+        rightCol.addView(weatherBox);
+        weatherBox.setOnClickListener(v -> pages.open(Pages.WEATHER));
+        for (View v : new View[]{tripBox, clockBox, weatherBox, carCard}) v.setOnLongClickListener(x -> { pages.open(Pages.BOARD); return true; });
         tripBox.setOnClickListener(v -> pages.open(Pages.TRIPS));
         clockBox.setOnClickListener(v -> showSaver(true));
         speedBox.setOnLongClickListener(v -> { pages.open(Pages.BOARD); return true; });
@@ -320,6 +323,7 @@ public class MainActivity extends Activity {
         Anim.press(carCard, 0.97f);
         Anim.press(tripBox, 0.97f);
         Anim.press(clockBox, 0.97f);
+        Anim.press(weatherBox, 0.97f);
         carCard.setOnClickListener(v -> pages.open(cardPage));
         findViewById(R.id.keyBack).setOnClickListener(v -> navBack());
         findViewById(R.id.keyRecents).setOnClickListener(v -> showRecents());
@@ -399,6 +403,8 @@ public class MainActivity extends Activity {
         syncVolume();
         applyImmersive();
         syncDriveActive();
+        ui.removeCallbacks(weatherTick);
+        ui.postDelayed(weatherTick, 6000);     // the unit's network needs a moment after waking
         // The rest talks to system services (location, media sessions, memory, camera), which can be
         // slow just after the unit wakes up, when everything else is waking too: it waits until the
         // dashboard has been drawn, so the screen comes back at once instead of after half a second.
@@ -462,6 +468,7 @@ public class MainActivity extends Activity {
     protected void onPause() {
         super.onPause();
         hushVoice();
+        ui.removeCallbacks(weatherTick);
         resumed = false;
         Diag.log("life", "onPause (another app or the screen took over)");
         drive.setActive(false);
@@ -675,6 +682,7 @@ public class MainActivity extends Activity {
         pad(carCard, dk(24), dk(8), dk(24), dk(8));
         tripBox.size(k);
         clockBox.size(k);
+        weatherBox.size(k);
         px(clockBox.line, dk(62));
         clockBox.line.setTypeface(getResources().getFont(R.font.num_light));
         clockBox.line.setIncludeFontPadding(false);
@@ -690,7 +698,7 @@ public class MainActivity extends Activity {
     // ---- the owner's own dashboards: which cards, in which order, and the look of the speed
 
     List<Board> boards;
-    InfoCard tripBox, clockBox;
+    InfoCard tripBox, clockBox, weatherBox;
     boolean tight;                             // the music card has little room: its smaller form
     final Gauge gauge = new Gauge();
 
@@ -713,26 +721,28 @@ public class MainActivity extends Activity {
         return true;
     }
 
+    private View cardView(int c) { return c == Board.CAR ? carCard : c == Board.TRIP ? tripBox : c == Board.CLOCK ? clockBox : weatherBox; }
+
     private void placeCards() {
         List<Integer> want = new ArrayList<>();
         if (dashLayout()) want.add(Board.MUSIC); else want.addAll(board().cards);
         boolean music = want.contains(Board.MUSIC);
         List<View> order = new ArrayList<>();
         for (int c : want) {
-            if (c != Board.MUSIC) { order.add(c == Board.CAR ? carCard : c == Board.TRIP ? tripBox : clockBox); continue; }
+            if (c != Board.MUSIC) { order.add(cardView(c)); continue; }
             order.add(mediaCard);
             order.add(widgetCard);
             if (volCard.getParent() == rightCol) order.add(volCard);
         }
-        for (View v : new View[]{mediaCard, widgetCard, carCard, tripBox, clockBox}) if (!order.contains(v)) order.add(v);
+        for (View v : new View[]{mediaCard, widgetCard, carCard, tripBox, clockBox, weatherBox}) if (!order.contains(v)) order.add(v);
         boolean same = rightCol.getChildCount() == order.size() + 1;
         for (int i = 0; same && i < order.size(); i++) same = rightCol.getChildAt(i + 1) == order.get(i);     // 0 is the camera
         if (!same) {
             while (rightCol.getChildCount() > 1) rightCol.removeViewAt(1);
             for (View v : order) rightCol.addView(v);
         }
-        for (int c : new int[]{Board.CAR, Board.TRIP, Board.CLOCK}) {
-            View v = c == Board.CAR ? carCard : c == Board.TRIP ? tripBox : clockBox;
+        for (int c : new int[]{Board.CAR, Board.TRIP, Board.CLOCK, Board.WEATHER}) {
+            View v = cardView(c);
             LinearLayout.LayoutParams p = (LinearLayout.LayoutParams) v.getLayoutParams();
             p.width = ViewGroup.LayoutParams.MATCH_PARENT;
             p.height = music ? dk(162) : 0;            // without music they share the height
@@ -749,6 +759,7 @@ public class MainActivity extends Activity {
         // beside two more cards the big buttons matter more than the slider: the unit's own knob does the volume
         if (volCard.getParent() == rightCol) vis(volCard, music); else vis(volCard, dashLayout() || !tight);
         renderTrip();
+        renderWeather();
     }
 
     private void renderTrip() {
@@ -1039,6 +1050,7 @@ public class MainActivity extends Activity {
         setT(gpsTv, l.hasAccuracy() ? "GPS within " + Math.min(99, Math.round(l.getAccuracy())) + " m" : "GPS found");
         if (l.hasBearing() && s > 1.5f) setT(headingTv, compass(l.getBearing()));
         rememberPlace(l);
+        weatherMoved(l);
     }
 
     void rememberPlace(Location l) {
@@ -2857,6 +2869,12 @@ public class MainActivity extends Activity {
                 useBoard(i);
                 break;
             }
+            case Voice.WEATHER: {
+                if (!weatherOn()) { answer("Weather is off", "Turn it on in Settings, Driving", true); break; }
+                boolean old = sky.old(System.currentTimeMillis());
+                answer(old ? "I have no fresh forecast" : degrees(sky.temp) + " degrees, " + weatherLine().toLowerCase(Locale.getDefault()), old ? "It needs internet" : said, true);
+                break;
+            }
             case Voice.TIME: answer("It's " + clockTv.getText(), said, true); break;
             case Voice.SPEED:
                 answer(lastSpeed < 0 ? "No GPS yet" : Math.round(lastSpeed * (mph() ? 2.23694f : 3.6f)) + (mph() ? " miles" : " kilometres") + " an hour", said, true);
@@ -2886,6 +2904,147 @@ public class MainActivity extends Activity {
             }
             default: answer("I didn't understand that", said.isEmpty() ? "Tap the microphone and try again" : "I heard: " + said, false); break;
         }
+    }
+
+    // ---- weather, from open-meteo.com; only when the owner turned it on
+
+    Weather sky = new Weather();
+    private long skyTried, skyGot;             // elapsedRealtime
+    private int skyFails;
+    private double skyLat = Double.NaN, skyLon, hereLat = Double.NaN, hereLon;
+    private boolean skyBusy;
+    final Runnable weatherTick = this::weatherLook;
+
+    boolean weatherOn() { return sp.getBoolean("weather", false); }
+
+    boolean fahrenheit() { return sp.getBoolean("fahrenheit", "US".equals(Locale.getDefault().getCountry())); }
+
+    /** "19", or "–" when it isn't known. */
+    String degrees(double c) { return Double.isNaN(c) ? "\u2013" : "" + Math.round(fahrenheit() ? c * 1.8 + 32 : c); }
+
+    void setWeather(boolean on) {
+        sp.edit().putBoolean("weather", on).apply();
+        skyFails = 0;
+        skyTried = 0;
+        weatherLook();
+    }
+
+    /** A long way from where the forecast is for: get the one for here. */
+    private void weatherMoved(Location l) {
+        boolean first = Double.isNaN(hereLat);
+        hereLat = l.getLatitude();
+        hereLon = l.getLongitude();
+        if (!weatherOn() || skyBusy) return;
+        if (first && skyGot == 0 || skyGot != 0 && far(skyLat, skyLon) && SystemClock.elapsedRealtime() - skyTried > 10 * 60_000) { ui.removeCallbacks(weatherTick); ui.post(weatherTick); }
+    }
+
+    private boolean far(double lat, double lon) { return Math.abs(lat - hereLat) + Math.abs(lon - hereLon) > 0.25; }      // roughly 25 km
+
+    private void weatherLook() {
+        ui.removeCallbacks(weatherTick);
+        if (sky.code < 0 && weatherOn()) try { sky = readWeather(sp.getString("weatherLast", "{}"), sp.getLong("weatherAt", 0)); } catch (org.json.JSONException ignored) { }
+        renderWeather();
+        if (!weatherOn() || !resumed) return;
+        double lat = Double.isNaN(hereLat) ? sp.getFloat("lat", 999f) : hereLat, lon = Double.isNaN(hereLat) ? sp.getFloat("lon", 999f) : hereLon;
+        long now = SystemClock.elapsedRealtime();
+        boolean moved = skyGot != 0 && !Double.isNaN(hereLat) && far(skyLat, skyLon);
+        // after a failure: 1, 2, 4 ... 30 minutes
+        long wait = skyFails > 0 ? skyTried + Math.min(30, 1L << Math.min(5, skyFails - 1)) * 60_000 - now : skyGot != 0 && !moved ? skyGot + Weather.FRESH - now : 0;
+        if (skyBusy || lat > 90) wait = Math.max(wait, 60_000);
+        if (wait > 0) { ui.postDelayed(weatherTick, wait + 500); return; }
+        if (cm == null || cm.getActiveNetwork() == null) { ui.postDelayed(weatherTick, 2 * 60_000); return; }
+        skyBusy = true;
+        skyTried = now;
+        final String url = Weather.url(lat, lon);
+        bg.execute(() -> {
+            String got = null;
+            Weather w = null;
+            String wrong = null;
+            try { got = updater.get(url); w = readWeather(got, System.currentTimeMillis()); if (w.code < 0) wrong = "no weather in the answer"; }
+            catch (Exception e) { wrong = e.getClass().getSimpleName(); }
+            final String text = got, why = wrong;
+            final Weather fresh = w;
+            ui.post(() -> {
+                skyBusy = false;
+                if (why == null) {
+                    skyFails = 0;
+                    skyGot = SystemClock.elapsedRealtime();
+                    skyLat = lat;
+                    skyLon = lon;
+                    sky = fresh;
+                    sp.edit().putString("weatherLast", text).putLong("weatherAt", fresh.at).apply();
+                } else { skyFails++; Diag.log("weather", "not fetched (" + why + ")"); }
+                if (isDestroyed()) return;
+                weatherLook();
+            });
+        });
+    }
+
+    /** Whatever the service leaves out stays unknown. */
+    static Weather readWeather(String text, long at) throws org.json.JSONException {
+        org.json.JSONObject o = new org.json.JSONObject(text), now = o.optJSONObject("current"), h = o.optJSONObject("hourly"), d = o.optJSONObject("daily");
+        Weather w = new Weather();
+        w.at = at;
+        if (now != null) { w.temp = now.optDouble("temperature_2m"); w.code = now.optInt("weather_code", -1); }
+        org.json.JSONArray hi = d == null ? null : d.optJSONArray("temperature_2m_max"), lo = d == null ? null : d.optJSONArray("temperature_2m_min");
+        if (hi != null) w.high = hi.optDouble(0);
+        if (lo != null) w.low = lo.optDouble(0);
+        org.json.JSONArray t = h == null ? null : h.optJSONArray("time");
+        if (t == null) return w;
+        org.json.JSONArray ht = h.optJSONArray("temperature_2m"), hc = h.optJSONArray("weather_code"), hr = h.optJSONArray("precipitation_probability");
+        int n = Math.min(72, t.length());
+        w.hour = new long[n];
+        w.hourTemp = new double[n];
+        w.hourRain = new double[n];
+        w.hourCode = new int[n];
+        for (int i = 0; i < n; i++) {
+            w.hour[i] = t.optLong(i);
+            w.hourTemp[i] = ht == null ? Double.NaN : ht.optDouble(i);
+            w.hourRain[i] = hr == null ? Double.NaN : hr.optDouble(i);
+            w.hourCode[i] = hc == null ? -1 : hc.optInt(i, -1);
+        }
+        return w;
+    }
+
+    String hourText(long s) {
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        c.setTimeInMillis(s * 1000);
+        return DateFormat.is24HourFormat(this) ? String.format(Locale.US, "%02d:%02d", c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE))
+                : new SimpleDateFormat("h a", Locale.getDefault()).format(c.getTime());
+    }
+
+    /** What matters most for the drive, in a few words. */
+    String weatherLine() {
+        long now = System.currentTimeMillis();
+        if (sky.icy()) return "Roads may be icy";
+        int i = sky.nextWet(now);
+        if (i >= 0) return Weather.words(sky.hourCode[i]) + " around " + hourText(sky.hour[i]);
+        i = sky.nextDry(now);
+        return Weather.words(sky.code) + (i >= 0 ? " until " + hourText(sky.hour[i]) : "");
+    }
+
+    void renderWeather() {
+        if (look == null || weatherBox == null) return;
+        long now = System.currentTimeMillis();
+        boolean on = weatherOn(), old = sky.old(now);
+        if (shows(Board.WEATHER)) {
+            if (!on) weatherBox.show("Weather is off", "Tap to turn it on. It needs internet");
+            else if (old) weatherBox.show("Waiting for the weather", skyFails > 0 ? "No answer yet. It needs internet, such as your phone's hotspot" : "It needs internet and your place from GPS");
+            else {
+                double r = sky.chance(now);
+                String u = fahrenheit() ? "°F" : "°C";
+                weatherBox.show(weatherLine(), null, degrees(sky.temp), u, "Now", degrees(sky.high), u, "Today's high", Double.isNaN(r) ? "\u2013" : "" + Math.round(r), "%", "Rain, 6 hours");
+            }
+            weatherBox.line.setTextColor(on && !old && sky.icy() ? look.warn : look.text);
+        }
+        float gloom = 0, fog = 0, fall = 0;
+        int kind = on && !old && sp.getBoolean("weatherRoad", unit.tier != Unit.LIGHT) ? Weather.kind(sky.code) : Weather.CLEAR;
+        if (kind == Weather.CLOUDY) gloom = 0.7f;
+        else if (kind == Weather.FOG) { gloom = 0.8f; fog = 0.92f; }
+        else if (kind >= Weather.RAIN) { fall = Weather.force(sky.code); gloom = 0.7f + 0.3f * fall; fog = 0.2f + 0.3f * fall; }
+        drive.fallStill = unit.tier != Unit.LIGHT;
+        drive.setWeather(gloom, fog, fall, kind == Weather.SNOW);
+        pages.weatherChanged();
     }
 
     // ---- car health
@@ -3130,6 +3289,8 @@ public class MainActivity extends Activity {
         carCard.setForeground(L.rippleRect(dk(36)));
         tripBox.look(L, k);
         clockBox.look(L, k);
+        weatherBox.look(L, k);
+        renderWeather();
         statusBox.setBackground(L.card(dp(23)));
         dock.setBackground(L.card(dk(46)));
         gauge.track = L.track;

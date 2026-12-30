@@ -228,6 +228,17 @@ public class DriveView extends View {
         syncSky();
     }
 
+    /** Rain, snow, fog and a closed sky on the road behind the car. All 0 = fair weather. */
+    void setWeather(float gloom, float fog, float fall, boolean snow) {
+        if (rear.gloom == gloom && rear.fog == fog && rear.fall == fall && rear.snow == snow) return;
+        rear.gloom = gloom; rear.fog = fog; rear.fall = fall; rear.snow = snow;
+        if (sky != null) sky.invalidate();
+        kick();
+        invalidate();
+    }
+
+    boolean fallStill;                         // rain keeps falling while the car stands: only on units that can spare it
+
     /** The sky layer shows (and runs) only in the chase cam, and only while this view is active. */
     void syncSky() {
         if (sky == null) return;
@@ -422,6 +433,9 @@ public class DriveView extends View {
         float skyGoal = light ? 0f : 1f;                         // the scenery follows the theme: the speed is written on it
         skyT = approach(skyT, skyGoal, dt / 3.2f);               // a slow, cinematic sunset / sunrise
 
+        boolean fall = view == REAR && rear.fall > 0.01f;
+        rear.falling = fallStill ? 1f : moveT;
+
         boolean welcoming = welcomeAt >= 0 && now - welcomeAt < 1700;
         if (welcomeAt >= 0 && !welcoming) welcomeAt = -1;
         boolean ramp = headOnAt >= 0 && now - headOnAt < 900;
@@ -431,7 +445,7 @@ public class DriveView extends View {
 
         return shown > 0 || Math.abs(target - shown) > 0.01f || moveT != mGoal || brakeT != (bOn ? 1f : 0f) || bOn
                 || head != (night ? 1f : 0f) || tailRun != (night ? 1f : 0f) || swapT < 1f || welcoming || ramp || popping
-                || skyT != skyGoal || slowT != slowGoal;
+                || skyT != skyGoal || slowT != slowGoal || fall && fallStill;
     }
 
     @Override

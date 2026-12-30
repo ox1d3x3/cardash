@@ -63,5 +63,5 @@ final class Unit {
      * processor at 30 fps, twice that at 60); the others are estimates scaled from it.
      */
     static final int[] BASE = {14, 8, 4}, ISLAND = {3, 2, 1}, ROAD30 = {34, 16, 7}, ROAD60 = {66, 30, 13},
-            CAR = {3, 2, 1}, BLUR = {40, 18, 6}, CAM = {30, 16, 8};
+            CAR = {3, 2, 1}, BLUR = {40, 18, 6}, CAM = {30, 16, 8}, RAIN = {8, 4, 2};
 }

@@ -30,7 +30,7 @@ public final class BoardCheck {
         is("found by name", Board.find(m, "day TRIP"), 1);
         is("not found", Board.find(m, "work"), -1);
         is("rubbish", Board.load("x\ty\tz\n\nhello", true).get(0).cards, "[0, 1]");
-        is("newer card and style", Board.load("9\t0,77,3\tWork\n", true).get(0).cards + " " + Board.load("9\t0\tWork\n", true).get(0).speed, "[0, 3] 0");
+        is("newer card and style", Board.load("9\t0,77,4\tWork\n", true).get(0).cards + " " + Board.load("9\t0\tWork\n", true).get(0).speed, "[0, 4] 0");
         is("too many cards", Board.load("0\t0,1,2,3\tWork\n", true).get(0).cards, "[0, 1, 2]");
         is("doubled card", Board.load("0\t1,1\tWork\n", true).get(0).cards, "[1]");
         is("long name", new Board("abcdefghijklmnopqrstuvwxyz", 0, m.get(0).cards).name.length(), Board.LONGEST);

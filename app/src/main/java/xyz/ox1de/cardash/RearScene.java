@@ -74,10 +74,48 @@ final class RearScene {
     final Paint dash = new Paint(Paint.ANTI_ALIAS_FLAG);   // the dashes' paint for the matrix route (no shader)
     float glowR;
 
+    // the weather outside, if the owner wants it on the road (0..1 each)
+    float gloom, fog, fall;
+    boolean snow;
+    final Paint fogD = new Paint(), fogN = new Paint(), drops = new Paint(Paint.FILTER_BITMAP_FLAG);
+    private Bitmap dropTile;
+    private boolean tileSnow;
+    private final android.graphics.Matrix dm = new android.graphics.Matrix();
+    static final int GLOOM_D = 0xFF93A1B1, GLOOM_N = 0xFF161E2D, FOG_D = 0xFFCDD6DF, FOG_N = 0xFF3A465C;
+
+    /** Rain or snow over the scene: one repeating picture of drops that slides, so a frame costs one rectangle. */
+    private void drawFall(Canvas c, long now, float k, float n) {
+        if (dropTile == null || tileSnow != snow) {
+            tileSnow = snow;
+            dropTile = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888);
+            Canvas t = new Canvas(dropTile);
+            Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            java.util.Random r = new java.util.Random(7);
+            for (int i = 0; i < (snow ? 26 : 30); i++) {
+                float x = r.nextFloat() * 256, y = r.nextFloat() * 256, z = 0.5f + r.nextFloat() * 0.5f, len = 34 * z;
+                p.setColor(((int) (200 * z) << 24) | 0xFFFFFF);
+                p.setStrokeWidth(snow ? 5.5f * z : 1.7f * z);
+                for (int ox = -256; ox <= 256; ox += 256) for (int oy = -256; oy <= 256; oy += 256)     // drops over the edge come back on the other side
+                    if (snow) t.drawPoint(x + ox, y + oy, p); else t.drawLine(x + ox, y + oy, x + ox - len * 0.16f, y + oy + len, p);
+            }
+            drops.setShader(new android.graphics.BitmapShader(dropTile, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT));
+        }
+        float z = Math.max(1f, dens), run = 256 * z;
+        float y = (now % 100_000) / 1000f * (snow ? 90 : 760) * z % run, x = snow ? (float) Math.sin(now % 6283 / 1000f) * 14 * z : -y * 0.16f;
+        dm.setScale(z, z);
+        dm.postTranslate(x, y);
+        drops.getShader().setLocalMatrix(dm);
+        drops.setColorFilter(null);
+        drops.setAlpha((int) (255 * k * (snow ? 0.9f : 0.5f + 0.1f * n)));
+        c.drawRect(0, top, w, h, drops);
+    }
+
     // sky (built once per size)
     Bitmap skyDay, skyNight, clouds, sun, moon;
     int skyW, skyHt;
     float sunX, sunY, moonX, moonY, sunR, moonR;
+    float falling = 1f;      // how much of the rain shows: a light unit lets it fade out at a standstill
     final float[][] twinkle = new float[3][];
     long nextShoot = -1, shootAt = -1;
     float shX, shY, shDx, shDy;
@@ -125,6 +163,9 @@ final class RearScene {
         float hz = hY + D * 0.16f;
         hazeD.setShader(new LinearGradient(0, hY - 2, 0, hz, HORIZON_D, HORIZON_D & 0x00FFFFFF, Shader.TileMode.CLAMP));
         hazeN.setShader(new LinearGradient(0, hY - 2, 0, hz, HORIZON_N, HORIZON_N & 0x00FFFFFF, Shader.TileMode.CLAMP));
+        float[] at = {0f, 0.55f, 1f};
+        fogD.setShader(new LinearGradient(0, top, 0, hY + D * 0.7f, new int[]{FOG_D & 0x33FFFFFF, FOG_D, FOG_D & 0x00FFFFFF}, at, Shader.TileMode.CLAMP));
+        fogN.setShader(new LinearGradient(0, top, 0, hY + D * 0.7f, new int[]{FOG_N & 0x33FFFFFF, FOG_N, FOG_N & 0x00FFFFFF}, at, Shader.TileMode.CLAMP));
         dusk.setShader(new LinearGradient(0, hY - skyH * 0.75f, 0, hY + 2, new int[]{0x00FF7A3C, 0x99FF8A4A, 0xFFFFB067},
                 new float[]{0f, 0.65f, 1f}, Shader.TileMode.CLAMP));
 
@@ -494,7 +535,7 @@ final class RearScene {
     }
 
     /** Stars are out: the sky view keeps a gentle twinkle going. */
-    boolean starsVisible(float n) { return smooth(0.55f, 1f, n) > 0.01f; }
+    boolean starsVisible(float n) { return gloom < 0.5f && smooth(0.55f, 1f, n) > 0.01f; }
 
     /** A shooting star is flying (or about to): the sky view draws at full rate for it. */
     boolean shooting(long now) { return shootAt >= 0 || (nextShoot >= 0 && nextShoot - now < 100); }
@@ -507,7 +548,7 @@ final class RearScene {
         bmp.setAlpha(255);
         // twinkling stars + the odd shooting star
         float sa = smooth(0.55f, 1f, n);
-        if (sa > 0.01f) {
+        if (sa > 0.01f && gloom < 0.5f) {
             float t = now / 1000f;
             for (int g = 0; g < 3; g++) {
                 float tw = 0.55f + 0.45f * (float) Math.sin(t * (1.7f + 0.6f * g) + g * 2.1f);
@@ -534,6 +575,11 @@ final class RearScene {
         if (dk > 0.01f) {
             dusk.setAlpha((int) (210 * dk));
             c.drawRect(0, top, w, hY + 2, dusk);
+        }
+        if (gloom > 0.01f) {                               // a closed sky over the sun, the moon and the stars
+            if (n < 0.999f) { fill.setColor(GLOOM_D); fill.setAlpha((int) (235 * gloom * (1f - n))); c.drawRect(0, top, w, hY + 2, fill); }
+            if (n > 0.001f) { fill.setColor(GLOOM_N); fill.setAlpha((int) (235 * gloom * n)); c.drawRect(0, top, w, hY + 2, fill); }
+            fill.setAlpha(255);
         }
     }
 
@@ -576,6 +622,11 @@ final class RearScene {
         if (n > 0.001f) { bmp.setAlpha((int) (255 * n)); c.drawBitmap(ground(true), 0, groundY, bmp); }
         drawDashes(c, dashOff, (int) ((175 + 60 * moveT) * (1f - 0.3f * n)));
         drawBlocks(c, blkOff, n);
+        if (fog > 0.01f) {
+            if (n < 0.999f) { fogD.setAlpha((int) (255 * fog * (1f - n))); c.drawRect(0, top, w, hY + D * 0.7f, fogD); }
+            if (n > 0.001f) { fogN.setAlpha((int) (255 * fog * n)); c.drawRect(0, top, w, hY + D * 0.7f, fogN); }
+        }
+        if (fall > 0.01f && falling > 0.01f) drawFall(c, now, fall * falling, n);
         c.drawRect(fadeL, 0, w, h, fade);
 
         if (head > 0.01f) {

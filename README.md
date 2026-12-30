@@ -68,6 +68,8 @@ no third-party libraries, an APK under 0.5 MB, and zero frames drawn when nothin
   gets too hot or the battery isn't charging.
 - **Your own dashboard**: choose the cards and drag them into order, pick a speedometer, and save up to
   five dashboards to switch between.
+- **Weather** for where you are, on a card and on the road: when it rains outside, it rains behind your car.
+  Off by default. Forecast by [Open-Meteo.com](https://open-meteo.com/), needs internet.
 - **Routines**: "when I start the car on weekday mornings, play music and open maps". On Android 10 and
   newer, apps can only be opened this way while the dashboard is in front.
 - **Voice control**: tap the microphone and say "play music", "take me to the airport" or "is a door open?".
@@ -571,6 +573,7 @@ app/src/main/java/xyz/ox1de/cardash/
 ├── Health.java           fault codes in plain words, heat and battery watch
 ├── Routines.java         the owner's rules and when they are due
 ├── Voice.java            turns a spoken sentence into an order
+├── Weather.java          what the forecast means for a drive
 ├── Board.java            a saved dashboard: cards, order, speedometer
 ├── BoardView.java        the picture of it that you drag cards in
 ├── Gauge.java            the ring or bar with the speed
@@ -602,6 +605,7 @@ tools/
 ├── HealthCheck.java      checks for fault codes and warnings (run by CI)
 ├── RoutinesCheck.java    checks for routines (run by CI)
 ├── VoiceCheck.java       checks for voice orders (run by CI)
+├── WeatherCheck.java     checks for the forecast (run by CI)
 ├── version.sh            tag → versionName / versionCode
 ├── cargen.py             top-down car art generator
 └── rearart/              chase-cam car art pipeline

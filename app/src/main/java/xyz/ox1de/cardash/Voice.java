@@ -11,7 +11,7 @@ final class Voice {
 
     static final int NOTHING = 0, PLAY = 1, PAUSE = 2, NEXT = 3, PREVIOUS = 4, PLAY_THIS = 5, LOUDER = 6, SOFTER = 7, VOLUME = 8, MUTE = 9,
             GO = 10, CALL = 11, OPEN = 12, HOME = 13, SAVER = 14, READ = 15, TIME = 16, SPEED = 17, FUEL = 18, DOORS = 19, FAULTS = 20, TRIP = 21,
-            CAMERA = 22, SETTINGS = 23, APPS = 24, STOP = 25, LAYOUT = 26;
+            CAMERA = 22, SETTINGS = 23, APPS = 24, STOP = 25, LAYOUT = 26, WEATHER = 27;
 
     static final class Order {
         final int what;
@@ -65,6 +65,7 @@ final class Voice {
         if (s.matches(".*\\b(how much|enough) (fuel|petrol|gas|diesel)\\b.*|.*\\bfuel (level|left)\\b.*|fuel")) return new Order(FUEL, null);
         if (s.matches(".*\\bdoors?\\b.*\\b(open|closed|shut)\\b.*|.*\\b(open|closed|shut)\\b.*\\bdoors?\\b.*|doors?")) return new Order(DOORS, null);
         if (s.matches(".*\\b(engine light|fault codes?|faults|wrong with (the|my) car|car health)\\b.*")) return new Order(FAULTS, null);
+        if (s.matches("(what's|what is|how's|how is|show me) the (weather|forecast).*|weather( forecast)?|(will|is) it (going to |gonna )?(rain|snow)(ing)?.*|do i need an umbrella.*|how (hot|cold|warm) is it.*")) return new Order(WEATHER, null);
         if (s.matches("how (far|long) (have i|did i|i've).*|(this |my |the )?trip")) return new Order(TRIP, null);
         if (s.matches("(read|play|open)( me)?( out)?( the| my)?( last| new)? messages?( out| aloud)?")) return new Order(READ, null);
 

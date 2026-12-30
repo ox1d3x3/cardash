@@ -33,7 +33,7 @@ import java.util.Locale;
  */
 final class Pages {
 
-    static final int NONE = -1, SETTINGS = 0, PERF = 1, CAR = 2, RAW = 3, TRIPS = 4, CARE = 5, HEALTH = 6, RULES = 7, RULE = 8, VOICE = 9, BOARD = 10;
+    static final int NONE = -1, SETTINGS = 0, PERF = 1, CAR = 2, RAW = 3, TRIPS = 4, CARE = 5, HEALTH = 6, RULES = 7, RULE = 8, VOICE = 9, BOARD = 10, WEATHER = 11;
 
     final MainActivity a;
     final List<Integer> stack = new ArrayList<>();
@@ -145,7 +145,7 @@ final class Pages {
         b.setContentDescription(stack.size() > 1 ? "Back" : "Close");
         b.setOnClickListener(v -> back());
         head.addView(b, new LinearLayout.LayoutParams(k(66), k(66)));
-        TextView t = text(new String[]{"Settings", "Performance", "Car data", "Raw data", "Trips", "Car care", "Car health", "Routines", "Routine", "Voice control", "Your dashboard"}[top()], 30, L.text, true);
+        TextView t = text(new String[]{"Settings", "Performance", "Car data", "Raw data", "Trips", "Car care", "Car health", "Routines", "Routine", "Voice control", "Your dashboard", "Weather"}[top()], 30, L.text, true);
         t.setPadding(k(8), 0, 0, 0);
         head.addView(t);
         LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(MATCH, k(66));
@@ -158,7 +158,7 @@ final class Pages {
         bl.topMargin = k(10);
         root.addView(body, bl);
 
-        View left = top() == SETTINGS ? sections() : top() == PERF ? unitCard() : top() == TRIPS ? tripCard() : top() == CARE ? careCard() : top() == HEALTH ? healthCard() : top() == RULES ? rulesCard() : top() == RULE ? ruleCard() : top() == VOICE ? voiceCard() : top() == BOARD ? boardCard() : carCard();
+        View left = top() == SETTINGS ? sections() : top() == PERF ? unitCard() : top() == TRIPS ? tripCard() : top() == CARE ? careCard() : top() == HEALTH ? healthCard() : top() == RULES ? rulesCard() : top() == RULE ? ruleCard() : top() == VOICE ? voiceCard() : top() == BOARD ? boardCard() : top() == WEATHER ? weatherCard() : carCard();
         LinearLayout.LayoutParams ll = a.port ? new LinearLayout.LayoutParams(MATCH, WRAP) : new LinearLayout.LayoutParams(k(top() == SETTINGS ? 300 : 420), MATCH);
         body.addView(left, ll);
         listScroll = new ScrollView(a);
@@ -182,6 +182,7 @@ final class Pages {
             case RULE: ruleRows(); break;
             case VOICE: voiceRows(); break;
             case BOARD: boardRows(); break;
+            case WEATHER: weatherRows(); break;
             default: rawRows(); break;
         }
         FrameLayout.LayoutParams fl = new FrameLayout.LayoutParams(MATCH, MATCH);
@@ -327,6 +328,7 @@ final class Pages {
                 row("Speed units", a.unitName(), a::toggleUnits);
                 int al = sp.getInt("alert", 0);
                 row("Speed alert", al == 0 ? "Off" : "Above " + al + " " + a.unitName(), a::pickAlert);
+                row("Weather", a.weatherOn() ? "On" : "Off. The forecast for where you are, and rain on the road", () -> open(WEATHER));
                 row("Trips", a.tripsOn() ? "On" : "Off. Distance, time and where the car stands", () -> open(TRIPS));
                 String due = a.serviceDue();
                 row("Car care", due != null ? due : "Fuel cost and service reminders", due != null ? a.look.warn : a.look.text2, () -> open(CARE));
@@ -379,7 +381,7 @@ final class Pages {
     private int load(boolean sixty, boolean road, boolean island, boolean car, boolean glass, boolean cam) {
         int t = a.unit.tier;
         return Math.min(100, Unit.BASE[t] + (road ? sixty ? Unit.ROAD60[t] : Unit.ROAD30[t] : 0) + (island ? Unit.ISLAND[t] : 0)
-                + (car ? Unit.CAR[t] : 0) + (glass ? Unit.BLUR[t] : 0) + (cam ? Unit.CAM[t] : 0));
+                + (car ? Unit.CAR[t] : 0) + (glass ? Unit.BLUR[t] : 0) + (cam ? Unit.CAM[t] : 0) + (weatherRoad() ? Unit.RAIN[t] : 0));
     }
 
     private int loadNow() {
@@ -1328,5 +1330,63 @@ final class Pages {
             ok.accept(n);
             return null;
         });
+    }
+
+    // ------------------------------------------------------------------ weather
+
+    private boolean weatherRoad() { return a.weatherOn() && a.sp.getBoolean("weatherRoad", a.unit.tier != Unit.LIGHT); }
+
+    private long weatherShown = -1;
+
+    /** A new forecast came in while this page is open. */
+    void weatherChanged() { if (top() == WEATHER && weatherShown != a.sky.at) refresh(); }
+
+    private View weatherCard() {
+        Look L = a.look;
+        LinearLayout c = card();
+        boolean on = a.weatherOn(), old = a.sky.old(System.currentTimeMillis());
+        weatherShown = a.sky.at;
+        String u = a.fahrenheit() ? "°F" : "°C";
+        if (on && !old) {
+            TextView t = text(a.degrees(a.sky.temp) + "°", 84, L.text, false);
+            t.setTypeface(a.getResources().getFont(R.font.num_light));
+            t.setIncludeFontPadding(false);
+            c.addView(t);
+            c.addView(text(a.weatherLine(), 24, a.sky.icy() ? L.warn : L.text, true));
+            TextView n = text("High " + a.degrees(a.sky.high) + u + ", low " + a.degrees(a.sky.low) + u, 19, L.text2, false);
+            n.setPadding(0, k(8), 0, 0);
+            c.addView(n);
+        } else {
+            c.addView(text(on ? "Waiting for the weather" : "Weather is off", 26, L.text, true));
+            TextView n = text(on ? "It needs internet, such as your phone's hotspot, and your place from GPS." : "Turn it on to see the forecast for where you are, on a card and on the road.", 19, L.text2, false);
+            n.setPadding(0, k(12), 0, 0);
+            c.addView(n);
+        }
+        c.addView(new View(a), lp(1, a.port ? k(16) : 0, a.port ? 0 : 1f));
+        c.addView(text("Forecast by Open-Meteo.com", 16, L.text2, false));
+        return c;
+    }
+
+    private void weatherRows() {
+        final SharedPreferences sp = a.sp;
+        final boolean on = a.weatherOn();
+        toggle("Weather", "Sends your place, rounded to about 10 km, to open-meteo.com twice an hour", a.look.text2, on, a::setWeather);
+        if (!on) return;
+        if (!a.board().has(Board.WEATHER)) row("Put it on the dashboard", "Adds the weather card", () -> {
+            if (!a.board().show(Board.WEATHER, true)) { a.toast("Three cards fit. Turn one off first"); open(BOARD); return; }
+            a.saveBoards();
+        });
+        boolean road = weatherRoad();
+        toggle("Weather on the road", a.unit.tier == Unit.LIGHT ? "Rain, snow, fog and a grey sky behind your car. It falls only while you drive, to spare this unit" : "Rain, snow, fog and a grey sky behind your car", a.look.text2, road, x -> {
+            Runnable r = () -> { sp.edit().putBoolean("weatherRoad", x).apply(); a.renderWeather(); };
+            if (x) ask("Weather on the road", Math.min(100, loadNow() + Unit.RAIN[a.unit.tier]), null, r); else r.run();
+        });
+        toggle("Fahrenheit", null, a.look.text2, a.fahrenheit(), x -> { sp.edit().putBoolean("fahrenheit", x).apply(); a.renderWeather(); });
+        long now = System.currentTimeMillis();
+        int i = a.sky.old(now) ? -1 : a.sky.index(now);
+        if (i >= 0) for (int n = i + 1; n <= i + 12 && n < a.sky.hour.length; n += 2) {
+            double r = a.sky.hourRain[n];
+            row(a.hourText(a.sky.hour[n]), Weather.words(a.sky.hourCode[n]) + ", " + a.degrees(a.sky.hourTemp[n]) + "°" + (Double.isNaN(r) ? "" : ", " + Math.round(r) + "% chance of rain"), null);
+        }
     }
 }

@@ -3,6 +3,19 @@
 All notable changes to CarDash. Versions follow `MAJOR.MINOR[.PATCH]`; pre-releases are tagged
 `vX.Y-betaN`. Each `## vX.Y` section below becomes the notes of the matching GitHub release.
 
+## v4.3 — not released yet
+
+### Added
+- **Weather** (off until you turn it on in *Settings → Driving → Weather*): a dashboard card with the
+  temperature now, today's high and the chance of rain, a heads-up such as "Light rain around 3 PM", and
+  a warning when roads may be icy. The page has the next hours.
+- **Weather on the road**: rain, snow, fog and a grey sky behind your car when that is what it is like
+  outside. On a light unit it starts off, and falls only while you drive.
+- Ask for it: "will it rain today?"
+
+The forecast comes from [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0). It needs internet, such as your
+phone's hotspot. CarDash sends your place rounded to about 10 km, and only while weather is on.
+
 ## v4.2 — not released yet
 
 ### Added

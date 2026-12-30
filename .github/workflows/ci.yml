@@ -28,7 +28,7 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Check the car data reader, trip log, fault codes, routines, voice orders and dashboards
+      - name: Check the car data reader, trip log, fault codes, routines, voice orders, dashboards and weather
         run: |
           mkdir -p /tmp/check
           javac -d /tmp/check app/src/main/java/xyz/ox1de/cardash/CarCodec.java tools/CarCodecCheck.java
@@ -43,6 +43,8 @@ jobs:
           java -cp /tmp/check xyz.ox1de.cardash.VoiceCheck
           javac -d /tmp/check app/src/main/java/xyz/ox1de/cardash/Board.java tools/BoardCheck.java
           java -cp /tmp/check xyz.ox1de.cardash.BoardCheck
+          javac -d /tmp/check app/src/main/java/xyz/ox1de/cardash/Weather.java tools/WeatherCheck.java
+          java -cp /tmp/check xyz.ox1de.cardash.WeatherCheck
 
       - uses: gradle/actions/setup-gradle@v4
         with:
