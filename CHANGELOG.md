@@ -3,7 +3,7 @@
 All notable changes to CarDash. Versions follow `MAJOR.MINOR[.PATCH]`; pre-releases are tagged
 `vX.Y-betaN`. Each `## vX.Y` section below becomes the notes of the matching GitHub release.
 
-## v3.6 — unreleased
+## v3.6 — 2026-12-31
 
 Tuned from a week of v3.5 diagnostic logs from the same MT6580 head unit.
 
