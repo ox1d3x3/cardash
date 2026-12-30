@@ -35,11 +35,11 @@ final class RearScene {
     static final float Z_FAR = 60f, Z_DASH = 30f, Z_BLOCK = 34f;
 
     // palette: day / night
-    static final int SKY_TOP_D = 0xFF2F7BDB, SKY_MID_D = 0xFF6FACEC, HORIZON_D = 0xFFD9E9F6;
-    static final int SKY_TOP_N = 0xFF02040B, SKY_MID_N = 0xFF081129, HORIZON_N = 0xFF1B2950;
-    static final int GROUND_D = 0xFFBFC6CE, GROUND_N = 0xFF0A0D13;
-    static final int ROAD_D = 0xFF8C949E, ROAD_N = 0xFF151920;
-    static final int FACE_D = 0xFFAEB9C6, FRONT_D = 0xFFD5DCE5, FACE_N = 0xFF0D121C, FRONT_N = 0xFF141B28;
+    static final int SKY_TOP_D = 0xFF8FBDE6, SKY_MID_D = 0xFFBBD8F0, HORIZON_D = 0xFFEEF4F8;
+    static final int SKY_TOP_N = 0xFF0C1424, SKY_MID_N = 0xFF27365C, HORIZON_N = 0xFF3A3F5E, GLOW_N = 0xFFC98A72;
+    static final int GROUND_D = 0xFFC3D0DC, GROUND_N = 0xFF131C2F;
+    static final int ROAD_D = 0xFF8A97A8, ROAD_N = 0xFF1E283D;
+    static final int FACE_D = 0xFF9DB3CB, FRONT_D = 0xFFB4C6D9, FACE_N = 0xFF141D33, FRONT_N = 0xFF1A2540;
     static final int WIN_D = 0xFF8297AE, WIN_N = 0xFFFFC879;         // window glass by day, lit windows at night
 
     float w, h, cx, hY, D, L, s, carL, carT, yG, zNear, top, bottom, skyH, dens;
@@ -54,11 +54,12 @@ final class RearScene {
     final Paint groundD = new Paint(), groundN = new Paint(), hazeD = new Paint(), hazeN = new Paint(), dusk = new Paint();
     final Paint roadD = new Paint(Paint.ANTI_ALIAS_FLAG), roadN = new Paint(Paint.ANTI_ALIAS_FLAG);
     final Paint star = new Paint(Paint.ANTI_ALIAS_FLAG), shoot = new Paint(Paint.ANTI_ALIAS_FLAG);
-    final Paint corner = new Paint(Paint.ANTI_ALIAS_FLAG);
+    final Paint fade = new Paint();   // the right side melting into the dashboard
+    float fadeL;
     final Paint tailGlow = new Paint(Paint.ANTI_ALIAS_FLAG);
     final Paint roadRed = new Paint(Paint.ANTI_ALIAS_FLAG);
     final Paint bmp = new Paint(Paint.FILTER_BITMAP_FLAG);
-    final Path roadPath = new Path(), edgePath = new Path(), beamPath = new Path(), cornerPath = new Path(), q = new Path();
+    final Path roadPath = new Path(), edgePath = new Path(), beamPath = new Path(), q = new Path();
 
     // Android 8.1 and older draw with HWUI's OpenGL renderer, which has no fast path for drawPath:
     // every path is rasterised on the CPU into a mask texture and uploaded. The static paths above
@@ -93,17 +94,21 @@ final class RearScene {
         bg = bgColor;
         dens = density;
         float availH = bottom - top;
-        cx = w / 2f;
-        s = Math.min(w * 0.74f / CarArt.RW, availH * 0.56f / CarArt.RH);
-        yG = bottom - availH * 0.035f;
-        hY = top + availH * 0.29f;            // horizon: the top ~30 % is sky
+        // The scene has no frame: it runs off the screen on the left and melts into the dashboard's own
+        // colour on the right, under the car. So the car stands a little left of the middle.
+        cx = w * 0.47f;
+        s = Math.min(w * 0.578f / CarArt.RW, availH * 0.46f / CarArt.RH);
+        yG = bottom - availH * 0.115f;
+        hY = top + availH * 0.464f;           // horizon: room above it for the speed
         skyH = hY - top;
         D = yG - hY;
         L = 225f * s;
         carL = cx - CarArt.RW / 2f * s;
         carT = yG - CarArt.R_GROUND * s;
-        zNear = D / Math.max(1f, bottom - hY) * 0.98f;
+        zNear = D / Math.max(1f, h - hY) * 0.98f;   // the road runs off the bottom of the view
         glowR = 40f * s;
+        fadeL = w * 0.564f;
+        fade.setShader(new LinearGradient(fadeL, 0, w * 0.97f, 0, bg & 0x00FFFFFF, bg, Shader.TileMode.CLAMP));
 
         // lane paint and road edges fade in out of the haze
         Shader fadeIn = new LinearGradient(0, hY, 0, hY + D * 0.35f, 0x00FFFFFF, 0xFFFFFFFF, Shader.TileMode.CLAMP);
@@ -115,8 +120,8 @@ final class RearScene {
 
         groundD.setShader(new LinearGradient(0, hY, 0, bottom, HORIZON_D, GROUND_D, Shader.TileMode.CLAMP));
         groundN.setShader(new LinearGradient(0, hY, 0, bottom, HORIZON_N, GROUND_N, Shader.TileMode.CLAMP));
-        roadD.setShader(new LinearGradient(0, hY, 0, bottom, new int[]{HORIZON_D, ROAD_D, 0xFF7C848E}, new float[]{0f, 0.3f, 1f}, Shader.TileMode.CLAMP));
-        roadN.setShader(new LinearGradient(0, hY, 0, bottom, new int[]{HORIZON_N, ROAD_N, 0xFF1A1E26}, new float[]{0f, 0.3f, 1f}, Shader.TileMode.CLAMP));
+        roadD.setShader(new LinearGradient(0, hY, 0, bottom, new int[]{HORIZON_D, ROAD_D, 0xFF8291A3}, new float[]{0f, 0.3f, 1f}, Shader.TileMode.CLAMP));
+        roadN.setShader(new LinearGradient(0, hY, 0, bottom, new int[]{HORIZON_N, ROAD_N, 0xFF222D45}, new float[]{0f, 0.3f, 1f}, Shader.TileMode.CLAMP));
         float hz = hY + D * 0.16f;
         hazeD.setShader(new LinearGradient(0, hY - 2, 0, hz, HORIZON_D, HORIZON_D & 0x00FFFFFF, Shader.TileMode.CLAMP));
         hazeN.setShader(new LinearGradient(0, hY - 2, 0, hz, HORIZON_N, HORIZON_N & 0x00FFFFFF, Shader.TileMode.CLAMP));
@@ -132,14 +137,6 @@ final class RearScene {
         roadRed.setShader(new RadialGradient(0, 0, glowR, new int[]{0x99FF2A2A, 0x33FF2020, 0x00FF2020},
                 new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
 
-        // rounded "window": the card colour fills just the corners (anti-aliased, unlike a clip)
-        float r = 16 * dens;
-        cornerPath.reset();
-        cornerPath.setFillType(Path.FillType.EVEN_ODD);
-        cornerPath.addRect(0, top, w, bottom, Path.Direction.CW);
-        cornerPath.addRoundRect(new RectF(0, top, w, bottom), r, r, Path.Direction.CW);
-        corner.setColor(bg);
-
         star.setStyle(Paint.Style.STROKE);
         star.setStrokeCap(Paint.Cap.ROUND);
         star.setColor(0xFFFFFFFF);
@@ -147,8 +144,36 @@ final class RearScene {
         shoot.setStrokeCap(Paint.Cap.ROUND);
         shoot.setColor(0xFFFFFFFF);
 
+        groundY = (int) hY - 1;
+        groundDay = groundNight = null;
         buildSky();
         return s;
+    }
+
+    boolean fadeBottom;
+    Bitmap groundDay, groundNight;
+    int groundY;
+
+    /** The still part of the road. Kept as a picture, a frame of it is one plain copy. */
+    Bitmap ground(boolean night) {
+        Bitmap b = night ? groundNight : groundDay;
+        if (b != null) return b;
+        b = Bitmap.createBitmap(Math.max(1, Math.round(w)), Math.max(1, Math.round(h) - groundY), Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(b);
+        c.translate(0, -groundY);
+        c.drawRect(0, hY, w, h, night ? groundN : groundD);
+        c.drawPath(roadPath, night ? roadN : roadD);
+        edge.setAlpha(night ? 130 : 200);
+        c.drawPath(edgePath, edge);
+        c.drawRect(0, hY, w, hY + D * 0.16f, night ? hazeN : hazeD);
+        if (fadeBottom) {
+            Paint p = new Paint();
+            p.setShader(new LinearGradient(0, h - D * 0.28f, 0, h, bg & 0x00FFFFFF, bg, Shader.TileMode.CLAMP));
+            c.drawRect(0, h - D * 0.28f, w, h, p);
+        }
+        b.prepareToDraw();
+        if (night) groundNight = b; else groundDay = b;
+        return b;
     }
 
     float rnd() {                                  // tiny deterministic PRNG (same sky every time)
@@ -166,12 +191,12 @@ final class RearScene {
 
         skyDay = Bitmap.createBitmap(sw, sh, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(skyDay);
-        p.setShader(new LinearGradient(0, 0, 0, sh, new int[]{SKY_TOP_D, SKY_MID_D, HORIZON_D}, new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+        p.setShader(new LinearGradient(0, 0, 0, sh, new int[]{SKY_TOP_D, SKY_MID_D, HORIZON_D}, new float[]{0f, 0.68f, 1f}, Shader.TileMode.CLAMP));
         c.drawRect(0, 0, sw, sh, p);
 
         skyNight = Bitmap.createBitmap(sw, sh, Bitmap.Config.ARGB_8888);
         c = new Canvas(skyNight);
-        p.setShader(new LinearGradient(0, 0, 0, sh, new int[]{SKY_TOP_N, SKY_MID_N, HORIZON_N}, new float[]{0f, 0.6f, 1f}, Shader.TileMode.CLAMP));
+        p.setShader(new LinearGradient(0, 0, 0, sh, new int[]{SKY_TOP_N, SKY_MID_N, GLOW_N}, new float[]{0f, 0.68f, 1f}, Shader.TileMode.CLAMP));
         c.drawRect(0, 0, sw, sh, p);
         p.setShader(null);
         // faint stars, baked in (the bright ones twinkle on top, per frame)
@@ -192,8 +217,8 @@ final class RearScene {
         }
 
         // sun: white-hot disc in a big warm glow
-        sunR = Math.max(6f, skyH * 0.12f);
-        float sg = skyH * 0.95f;
+        sunR = Math.max(6f, skyH * 0.07f);
+        float sg = skyH * 0.6f;
         sun = Bitmap.createBitmap(Math.round(sg * 2), Math.round(sg * 2), Bitmap.Config.ARGB_8888);
         c = new Canvas(sun);
         p.setShader(new RadialGradient(sg, sg, sg, new int[]{0xCCFFF6D6, 0x55FFE9A8, 0x14FFE0A0, 0x00FFE0A0},
@@ -205,8 +230,8 @@ final class RearScene {
         sun.prepareToDraw();
 
         // moon: crescent with a soft glow, faint earthshine on the dark side, a few craters
-        moonR = Math.max(5f, skyH * 0.1f);
-        float mg = skyH * 0.6f;
+        moonR = Math.max(5f, skyH * 0.062f);
+        float mg = skyH * 0.36f;
         moon = Bitmap.createBitmap(Math.round(mg * 2), Math.round(mg * 2), Bitmap.Config.ARGB_8888);
         c = new Canvas(moon);
         p.setShader(new RadialGradient(mg, mg, mg, new int[]{0x55C8D8FF, 0x18A8C0FF, 0x00A8C0FF},
@@ -238,7 +263,7 @@ final class RearScene {
         seed = 99;
         for (int i = 0; i < 4; i++) {
             float ccx = sw * (0.12f + 0.25f * i + 0.06f * rnd()), ccy = clouds.getHeight() * (0.3f + 0.4f * rnd());
-            float sc = skyH * (0.10f + 0.05f * rnd());
+            float sc = skyH * (0.055f + 0.03f * rnd());
             p.setColor(0x30556F8C);                          // soft shade underneath
             c.drawOval(ccx - sc * 2.3f, ccy + sc * 0.1f, ccx + sc * 2.3f, ccy + sc * 0.95f, p);
             p.setColor(0xE6FFFFFF);
@@ -252,8 +277,8 @@ final class RearScene {
         skyDay.prepareToDraw();
         skyNight.prepareToDraw();
 
-        sunX = w * 0.80f; sunY = top + skyH * 0.38f;
-        moonX = w * 0.20f; moonY = top + skyH * 0.36f;
+        sunX = w * 0.60f; sunY = top + skyH * 0.52f;
+        moonX = w * 0.60f; moonY = top + skyH * 0.42f;
     }
 
     void quadPath(Path p, float xa0, float xa1, float xb0, float xb1, float z0, float z1) {
@@ -546,20 +571,12 @@ final class RearScene {
               float dashOff, float blkOff, float moveT, float head, float lamp, float halo, float brake, float pop, float appear) {
         // the sky is drawn underneath by SkyView; this view leaves it transparent
 
-        // ground + road (day / night versions cross-fade)
-        if (n < 0.999f) { groundD.setAlpha(255); c.drawRect(0, hY, w, bottom, groundD); roadD.setAlpha(255); c.drawPath(roadPath, roadD); }
-        if (n > 0.001f) {
-            int a = (int) (255 * n);
-            groundN.setAlpha(a); c.drawRect(0, hY, w, bottom, groundN);
-            roadN.setAlpha(a); c.drawPath(roadPath, roadN);
-        }
-        edge.setAlpha((int) ((150 + 60 * moveT) * (1f - 0.35f * n)));
-        c.drawPath(edgePath, edge);
+        // ground, road, edge lines and haze never move: one picture each for day and night, painted once
+        if (n < 0.999f) { bmp.setAlpha(255); c.drawBitmap(ground(false), 0, groundY, bmp); }
+        if (n > 0.001f) { bmp.setAlpha((int) (255 * n)); c.drawBitmap(ground(true), 0, groundY, bmp); }
         drawDashes(c, dashOff, (int) ((175 + 60 * moveT) * (1f - 0.3f * n)));
-        // haze where the ground meets the sky
-        if (n < 0.999f) { hazeD.setAlpha(255); c.drawRect(0, hY - 2, w, hY + D * 0.16f, hazeD); }
-        if (n > 0.001f) { hazeN.setAlpha((int) (255 * n)); c.drawRect(0, hY - 2, w, hY + D * 0.16f, hazeN); }
         drawBlocks(c, blkOff, n);
+        c.drawRect(fadeL, 0, w, h, fade);
 
         if (head > 0.01f) {
             beam.setAlpha((int) (255 * Math.min(1f, head * head) * (0.7f + 0.3f * moveT) * appear));
@@ -602,7 +619,5 @@ final class RearScene {
             glow(c, cx, yG + 4f * s, 3.4f, 0.32f, glowR, roadRed);
         }
 
-        // rounded corners in the card colour
-        c.drawPath(cornerPath, corner);
     }
 }

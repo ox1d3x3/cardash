@@ -1,53 +1,41 @@
 package xyz.ox1de.cardash;
 
 import android.content.res.ColorStateList;
-import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.InsetDrawable;
-import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.RippleDrawable;
 
 /** Dark / light palettes and the few drawables that depend on them. Built in code so a theme
  *  switch is just re-assigning colours: no activity restart, no re-inflation, no flash. */
 final class Look {
     final boolean light;
-    final int bg, card, cardHi, line, text, text2, text3, accent, dock, slot, ripple, drawer, alert, carAuto, track;
+    final int bg, card, cardHi, line, text, text2, text3, accent, slot, ripple, drawer, alert, warn, carAuto, track;
 
     static final Look DARK = new Look(false);
     static final Look LIGHT = new Look(true);
 
     private Look(boolean l) {
         light = l;
-        // Tuned for cheap head-unit LCDs, which flatten contrast: true black behind clearly lifted cards
-        // and bright text at night; by day a grey background with off-white cards (pure white blooms and
-        // washes out), darker text and visible outlines.
+        // Night: deep blue ground with clearly lifted cards, not black, so the panel's edges don't show.
+        // Day: pale blue ground, white cards, near-black text. Checked for contrast on both.
         if (!l) {
-            bg = 0xFF000000; card = 0xFF181B21; cardHi = 0xFF23272E; line = 0xFF343A43;
-            text = 0xFFFFFFFF; text2 = 0xFFAAB1BB; text3 = 0xFF747B86;
-            dock = 0xFF0B0C0F; slot = 0xFF1E2127; ripple = 0x40FFFFFF; drawer = 0xF7000000;
-            alert = 0xFFFF5A5F; carAuto = 0xFFF4F5F7;   // white car on dark
-            track = 0xFF3D434C;                          // slider/progress rail: visible on a car screen in sunlight
-            accent = 0xFF4F82FF;                         // a brighter blue reads better on black
+            bg = 0xFF111A2C; card = 0xFF1D2840; cardHi = 0xFF2A3754; line = 0xFF2E3B58;
+            text = 0xFFF2F5FA; text2 = 0xFFAAB5C9; text3 = 0xFF8E9BB3;
+            slot = 0xFF2A3754; ripple = 0x33FFFFFF; drawer = 0xFF111A2C;
+            alert = 0xFFFF6B70; warn = 0xFFFFB454; carAuto = 0xFFF4F5F7;   // white car on dark
+            track = 0xFF35425F; accent = 0xFF8CC8FF;
         } else {
-            bg = 0xFFC9CFD7; card = 0xFFF4F6F8; cardHi = 0xFFE3E7EC; line = 0xFFAEB6C1;
-            text = 0xFF0A0C0F; text2 = 0xFF3A414B; text3 = 0xFF626A75;
-            dock = 0xFFE6E9ED; slot = 0xFFD5DAE1; ripple = 0x26000000; drawer = 0xF5C9CFD7;
-            alert = 0xFFD62C33; carAuto = 0xFF393D44;   // black car on light (charcoal so the glass stays readable)
-            track = 0xFFAEB6C1;
-            accent = 0xFF2C58D6;                         // a deeper blue holds its own on grey
+            bg = 0xFFDCE6F0; card = 0xFFFFFFFF; cardHi = 0xFFEAF0F6; line = 0xFFD3DDE8;
+            text = 0xFF121A2A; text2 = 0xFF4D5A70; text3 = 0xFF5F6C82;
+            slot = 0xFFE4EBF3; ripple = 0x22000000; drawer = 0xFFDCE6F0;
+            alert = 0xFFC4262E; warn = 0xFF9A5200; carAuto = 0xFF393D44;   // black car on light (charcoal so the glass stays readable)
+            track = 0xFFCBD6E4; accent = 0xFF1763C7;
         }
     }
 
     ColorStateList csl(int c) { return ColorStateList.valueOf(c); }
 
-    Drawable card(float r, int stroke) {
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(card);
-        g.setCornerRadius(r);
-        g.setStroke(stroke, line);
-        return g;
-    }
+    Drawable card(float r) { return round(card, r); }
 
     Drawable round(int color, float r) {
         GradientDrawable g = new GradientDrawable();
@@ -73,11 +61,5 @@ final class Look {
         o.setShape(GradientDrawable.OVAL);
         o.setColor(text);
         return new RippleDrawable(csl(light ? 0x40FFFFFF : 0x40000000), o, null);
-    }
-
-    Drawable dockBg(int px) {
-        LayerDrawable ld = new LayerDrawable(new Drawable[]{
-                new ColorDrawable(line), new InsetDrawable(new ColorDrawable(dock), 0, px, 0, 0)});
-        return ld;
     }
 }

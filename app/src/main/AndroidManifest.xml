@@ -21,6 +21,10 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- open the notification shade / quick settings from the shortcuts panel (normal permission) -->
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
+    <!-- Car data from an OBD-II plug you have paired (asked for on Android 12+, only when you look for one) -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
     <!-- Diagnostic logs (off by default) into Internal storage/cardash: "All files access" on Android 11+,
          the storage permission on Android 8-10. Only asked for if the owner switches logging on. -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
@@ -64,7 +68,8 @@
             </intent-filter>
         </activity>
 
-        <!-- Needed only so Android lets us read the active media session (AIMP etc). We never read notifications. -->
+        <!-- Needed only so Android lets us read the active media session (AIMP etc). Calls, messages and
+             turns reach the island only if the owner switches that on in Settings. -->
         <service
             android:name=".MediaListener"
             android:exported="false"

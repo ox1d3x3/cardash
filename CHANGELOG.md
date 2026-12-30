@@ -3,6 +3,38 @@
 All notable changes to CarDash. Versions follow `MAJOR.MINOR[.PATCH]`; pre-releases are tagged
 `vX.Y-betaN`. Each `## vX.Y` section below becomes the notes of the matching GitHub release.
 
+## v4.0 — 2026-12-31
+
+A new dashboard. Your settings, plate, badge and apps carry over.
+
+### Added
+- **A new look.** The road fills the left side of the screen with no frame around it, with the music
+  and car cards beside it and a slim rail for your apps on the right. New night and day colours, new
+  numerals, bigger controls.
+- **The island**, at the top of the screen. It holds the clock and changes with what matters right
+  now: the song playing, the volume while you turn it, an open door. Tap it to open it for the music
+  buttons or details.
+- **Calls, messages and turns on the island** (off until you turn it on in *Settings → Island*).
+  Answer or decline a call, have a message read aloud, see the next turn. CarDash shows these and
+  forgets them: nothing is stored, logged or sent.
+- **Car data**: doors, boot, fuel, battery, outside temperature and more, as far as your car shares
+  them. *Settings → Car data → Find it for me* looks for a CAN box wired to the head unit, then for a
+  paired OBD-II Bluetooth plug, and works out the box type and the make of the car by itself.
+  - Unknown box? *Teach it a door*: open a door when asked and CarDash finds its signal.
+  - CarDash only listens to a CAN box. It asks an OBD-II plug for standard readings only.
+- **Performance page.** CarDash checks the chip and memory and picks settings the unit can hold.
+  Turning on something heavy for your unit warns you first and tells you what it costs.
+
+### Changed
+- **Settings are full pages** in eight sections instead of one long list.
+- The app rail replaces the bottom dock. Hold an app on it to change it.
+- The scenery follows the light or dark theme; the car's lamps still follow the time of day.
+- The view from behind the car is now the default. If you had picked a view, it stays.
+
+### Good to know
+- Door signals come from public tables and have not been tried on every car. If the wrong side shows,
+  turn on *Swap left and right*.
+
 ## v3.6 — 2026-12-31
 
 Tuned from a week of v3.5 diagnostic logs from the same MT6580 head unit.

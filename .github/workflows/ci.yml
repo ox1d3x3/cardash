@@ -28,6 +28,12 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Check the car data reader
+        run: |
+          mkdir -p /tmp/check
+          javac -d /tmp/check app/src/main/java/xyz/ox1de/cardash/CarCodec.java tools/CarCodecCheck.java
+          java -cp /tmp/check xyz.ox1de.cardash.CarCodecCheck
+
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'

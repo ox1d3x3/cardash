@@ -76,7 +76,7 @@ public class DriveView extends View {
     static final float HARD = 1.3f;        // m/s^2 (~4.7 km/h per second): full brake lights
     static final float HOLD = 0.8f;        // m/s^2: once braking, they stay on while it slows at least this hard
     static final float SLOW_FROM = 0.45f;  // m/s^2 (~1.6 km/h per second): the soft glow starts
-    float skyT;                 // chase-cam sky: 0 = day .. 1 = night, animated (sunset / sunrise)
+    float skyT;                 // chase-cam scenery: 0 = day .. 1 = night, animated (sunset / sunrise)
     boolean skyInit;
 
     float refMs;
@@ -163,6 +163,7 @@ public class DriveView extends View {
         boolean viewChanged = v != view;
         boolean geo = viewChanged || st != style || l != light || bgColor != bg;
         boolean sh = l != light;
+        if (!skyInit) { skyInit = true; skyT = l ? 0f : 1f; }  // first call: no sunset animation at start-up
         view = v;
         style = st;
         spec = CarArt.spec(st);
@@ -189,9 +190,8 @@ public class DriveView extends View {
 
     public void setLight(boolean l) { setLook(view, style, carColor, l, plate, bg); }
 
-    /** 6 pm - 5 am (or real sunset - sunrise): headlamps + tail lamps on, with a smooth power-on. */
+    /** 6 pm - 5 am (or real sunset - sunrise): headlamps + tail lamps on, with a smooth power-on. The sky follows the theme instead. */
     public void setNight(boolean n) {
-        if (!skyInit) { skyInit = true; skyT = n ? 1f : 0f; }  // first call: no sunset animation at start-up
         if (n == night) return;
         night = n;
         if (n) headOnAt = SystemClock.uptimeMillis();
@@ -212,6 +212,14 @@ public class DriveView extends View {
         if (!a) { frames.cancel(); Pace.measuring = false; }
         syncSky();
         if (a) kick();
+    }
+
+    /** Upright screens: the scene ends above the cards, so its lower edge melts into the background too. */
+    void setFadeBottom(boolean f) {
+        if (f == rear.fadeBottom) return;
+        rear.fadeBottom = f;
+        rear.groundDay = rear.groundNight = null;
+        invalidate();
     }
 
     public void setSky(SkyView s) {
@@ -411,7 +419,7 @@ public class DriveView extends View {
         tailRun = approach(tailRun, night ? 1f : 0f, dt / 0.6f);
         swapT = approach(swapT, 1f, dt / 0.45f);
         if (swapT >= 1f) oldCar = null;
-        float skyGoal = night ? 1f : 0f;
+        float skyGoal = light ? 0f : 1f;                         // the scenery follows the theme: the speed is written on it
         skyT = approach(skyT, skyGoal, dt / 3.2f);               // a slow, cinematic sunset / sunrise
 
         boolean welcoming = welcomeAt >= 0 && now - welcomeAt < 1700;

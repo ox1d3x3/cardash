@@ -3,13 +3,11 @@ package xyz.ox1de.cardash;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
-import android.graphics.Outline;
 import android.graphics.Paint;
 import android.os.SystemClock;
 import android.util.AttributeSet;
 import android.view.Choreographer;
 import android.view.View;
-import android.view.ViewOutlineProvider;
 import android.widget.FrameLayout;
 
 /**
@@ -42,24 +40,12 @@ public class SkyView extends FrameLayout {
         setWillNotDraw(false);
         strip = new CloudStrip(c);
         addView(strip, new LayoutParams(0, 0));
-        // round the top corners like the card (the road scene paints the card colour into the corners
-        // on top as well; this keeps the drifting clouds inside them)
-        setOutlineProvider(new ViewOutlineProvider() {
-            @Override public void getOutline(View v, Outline o) {
-                RearScene sc = scene;
-                if (sc == null) { o.setEmpty(); return; }
-                float r = 16 * sc.dens;
-                o.setRoundRect(0, Math.round(sc.top), Math.round(sc.w), Math.round(sc.bottom), r);
-            }
-        });
-        setClipToOutline(true);
     }
 
     /** After the scene was laid out (size / theme): take its sky bitmaps. */
     void setScene(RearScene sc) {
         scene = sc;
         strip.set(sc.clouds, Math.round(sc.w), sc.top + sc.skyH * 0.04f);
-        invalidateOutline();
         invalidate();
     }
 
