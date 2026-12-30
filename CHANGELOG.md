@@ -15,6 +15,9 @@ All notable changes to CarDash. Versions follow `MAJOR.MINOR[.PATCH]`; pre-relea
 - The car card shows your trip when no car data is connected.
 - **Car health** (needs an OBD-II plug): the engine light and the car's own fault codes in plain words,
   with how soon each needs attention. CarDash reads them and never clears them.
+- **Routines**: when you start the car, drive off, park, pass a speed, or it gets dark or light, CarDash
+  can open an app, play or pause music, set the volume, start the screensaver, show the dashboard or
+  say something. Each can be limited to times and days.
 - **Heat and battery warnings** on the island: engine too hot, battery not charging, battery low.
 
 ## v4.0 — 2026-12-31

@@ -258,6 +258,7 @@ public class MainActivity extends Activity {
         island.enabled = sp.getBoolean("island", true);
         unit = new Unit(this);
         pages = new Pages(this);
+        live = this;
         car = new CarLink(this, sp, ui, () -> { renderCar(); watchCar(); });
         greetBox = findViewById(R.id.greet);
         greetLabel = findViewById(R.id.greetLabel);
@@ -420,6 +421,7 @@ public class MainActivity extends Activity {
             car.start();
             trips().watcher = MainActivity.this::tripChanged;
             TripService.sync(MainActivity.this);
+            routineStart();
             renderCar();
             MediaListener.attach(noteSink, sp.getBoolean("islandNotes", false));
             updateRam();
@@ -475,6 +477,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        if (live == this) live = null;
         car.stop();
         if (voice != null) { voice.shutdown(); voice = null; }
         Diag.unwatchFrames();
@@ -850,6 +853,7 @@ public class MainActivity extends Activity {
         long gap = SystemClock.elapsedRealtime() - SystemClock.uptimeMillis();
         if (sleepGap >= 0 && gap - sleepGap >= NEW_SESSION_MS) queueGreeting(false, 700);
         sleepGap = gap;
+        if (resumed) routineStart();
         if (greetShown && !greetWelcome && !dayGreeting().equals(greetPhrase)) setGreetingText(false, true); // 11:59 -> 12:00
         refreshTheme(false);
         updateCamInfo();
@@ -2363,7 +2367,7 @@ public class MainActivity extends Activity {
             @Override public void onStop(String id, boolean interrupted) { am.abandonAudioFocusRequest(f); }
         });
         am.requestAudioFocus(f);
-        voice.speak("Message from " + who + ". " + text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "msg");
+        voice.speak(who.isEmpty() ? text : "Message from " + who + ". " + text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "msg");
     }
 
     // ------------------------------------------------------------------ the car's own readings
@@ -2483,6 +2487,79 @@ public class MainActivity extends Activity {
         if (!Double.isNaN(days)) b.append(days < 60 ? Math.round(days) + " days" : Math.round(days / 30.4) + " months");
         return Double.isNaN(km) && Double.isNaN(days) ? "needs an odometer reading" : b.toString();
     }
+
+    // ---- routines
+
+    static MainActivity live;                  // for TripService: the dashboard, also while it is behind another app
+    Boolean wasNight;
+
+    Routines routines() { return TripService.routines(this); }
+
+    void saveRoutines() {
+        sp.edit().putString("routines", routines().text()).apply();
+        TripService.sync(this);
+    }
+
+    /**
+     * Has the car been started since the last time? True after a boot, or after ten minutes asleep. The
+     * unit may close CarDash seconds after waking, so what was seen last is kept in the settings.
+     */
+    private boolean carStarted(boolean mark) {
+        int boot = Boot.count(this);
+        long gap = SystemClock.elapsedRealtime() - SystemClock.uptimeMillis(), was = sp.getLong("rtGap", -1);
+        boolean fresh = was < 0 || sp.getInt("rtBoot", -2) != boot || gap - was >= NEW_SESSION_MS;
+        if (mark || !fresh && Math.abs(gap - was) > 5000) sp.edit().putLong("rtGap", gap).putInt("rtBoot", boot).apply();
+        return fresh;
+    }
+
+    private final Runnable started = () -> {
+        if (!resumed || !carStarted(true)) return;         // marked only now: closed before this, the next start does it
+        routineEvent(Routines.START);
+    };
+
+    void routineStart() {
+        if (!carStarted(false)) return;
+        ui.removeCallbacks(started);
+        ui.postDelayed(started, 6000);                      // the unit's own start-up comes first
+    }
+
+    void routineEvent(int event) { for (Routines.Rule r : routines().rules) if (r.when == event) routine(r); }
+
+    /** Runs a rule if it is on and fits the time of day. */
+    void routine(Routines.Rule r) {
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        if (!r.on || !r.fits(c.get(java.util.Calendar.HOUR_OF_DAY) * 60 + c.get(java.util.Calendar.MINUTE), c.get(java.util.Calendar.DAY_OF_WEEK) - 1)) return;
+        run(r);
+    }
+
+    void run(Routines.Rule r) {
+        Diag.log("routine", Routines.WHEN[r.when] + ": " + r.acts.size() + " step(s)");
+        for (int i = 0; i < r.acts.size(); i++) {
+            final Routines.Act a = r.acts.get(i);
+            ui.postDelayed(() -> act(a), i * 1200L);
+        }
+    }
+
+    private void act(Routines.Act a) {
+        switch (a.what) {
+            case Routines.OPEN: launch(a.arg); break;
+            case Routines.PLAY: if (!am.isMusicActive()) { if (ctl != null) ctl.getTransportControls().play(); else sendKey(KeyEvent.KEYCODE_MEDIA_PLAY); } break;
+            case Routines.PAUSE: if (ctl != null) ctl.getTransportControls().pause(); else sendKey(KeyEvent.KEYCODE_MEDIA_PAUSE); break;
+            case Routines.VOLUME:
+                try { am.setStreamVolume(AudioManager.STREAM_MUSIC, Math.round(am.getStreamMaxVolume(AudioManager.STREAM_MUSIC) * Integer.parseInt(a.arg) / 100f), 0); }
+                catch (RuntimeException e) { Diag.log("routine", "volume: " + e); }
+                break;
+            case Routines.SAVER:
+                if (resumed) { showSaver(false); break; }
+                comeBack();
+                ui.postDelayed(() -> { if (resumed) showSaver(false); }, 1200);
+                break;
+            case Routines.HOME: if (!resumed) comeBack(); break;
+            default: if (!a.arg.isEmpty()) readAloud("", a.arg); break;
+        }
+    }
+
+    private void comeBack() { startSafe(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
 
     // ---- car health
 
@@ -2650,6 +2727,8 @@ public class MainActivity extends Activity {
     /** Cheap: called every minute. Only touches views when the theme actually flips. */
     void refreshTheme(boolean force) {
         boolean night = isNight();
+        if (wasNight != null && wasNight != night) routineEvent(night ? Routines.DARK : Routines.LIGHT);
+        wasNight = night;
         drive.setNight(night);
         int mode = themeMode();
         boolean light = mode == 3 || (mode < 2 && !night);

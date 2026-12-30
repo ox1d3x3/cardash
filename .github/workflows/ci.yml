@@ -28,7 +28,7 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Check the car data reader, trip log and fault codes
+      - name: Check the car data reader, trip log, fault codes and routines
         run: |
           mkdir -p /tmp/check
           javac -d /tmp/check app/src/main/java/xyz/ox1de/cardash/CarCodec.java tools/CarCodecCheck.java
@@ -37,6 +37,8 @@ jobs:
           java -cp /tmp/check xyz.ox1de.cardash.TripLogCheck
           javac -d /tmp/check app/src/main/java/xyz/ox1de/cardash/Health.java tools/HealthCheck.java
           java -cp /tmp/check xyz.ox1de.cardash.HealthCheck
+          javac -d /tmp/check app/src/main/java/xyz/ox1de/cardash/Routines.java tools/RoutinesCheck.java
+          java -cp /tmp/check xyz.ox1de.cardash.RoutinesCheck
 
       - uses: gradle/actions/setup-gradle@v4
         with:

@@ -33,7 +33,7 @@ import java.util.Locale;
  */
 final class Pages {
 
-    static final int NONE = -1, SETTINGS = 0, PERF = 1, CAR = 2, RAW = 3, TRIPS = 4, CARE = 5, HEALTH = 6;
+    static final int NONE = -1, SETTINGS = 0, PERF = 1, CAR = 2, RAW = 3, TRIPS = 4, CARE = 5, HEALTH = 6, RULES = 7, RULE = 8;
 
     final MainActivity a;
     final List<Integer> stack = new ArrayList<>();
@@ -145,7 +145,7 @@ final class Pages {
         b.setContentDescription(stack.size() > 1 ? "Back" : "Close");
         b.setOnClickListener(v -> back());
         head.addView(b, new LinearLayout.LayoutParams(k(66), k(66)));
-        TextView t = text(new String[]{"Settings", "Performance", "Car data", "Raw data", "Trips", "Car care", "Car health"}[top()], 30, L.text, true);
+        TextView t = text(new String[]{"Settings", "Performance", "Car data", "Raw data", "Trips", "Car care", "Car health", "Routines", "Routine"}[top()], 30, L.text, true);
         t.setPadding(k(8), 0, 0, 0);
         head.addView(t);
         LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(MATCH, k(66));
@@ -158,7 +158,7 @@ final class Pages {
         bl.topMargin = k(10);
         root.addView(body, bl);
 
-        View left = top() == SETTINGS ? sections() : top() == PERF ? unitCard() : top() == TRIPS ? tripCard() : top() == CARE ? careCard() : top() == HEALTH ? healthCard() : carCard();
+        View left = top() == SETTINGS ? sections() : top() == PERF ? unitCard() : top() == TRIPS ? tripCard() : top() == CARE ? careCard() : top() == HEALTH ? healthCard() : top() == RULES ? rulesCard() : top() == RULE ? ruleCard() : carCard();
         LinearLayout.LayoutParams ll = a.port ? new LinearLayout.LayoutParams(MATCH, WRAP) : new LinearLayout.LayoutParams(k(top() == SETTINGS ? 300 : 420), MATCH);
         body.addView(left, ll);
         listScroll = new ScrollView(a);
@@ -178,6 +178,8 @@ final class Pages {
             case TRIPS: tripRows(); break;
             case CARE: careRows(); break;
             case HEALTH: healthRows(); break;
+            case RULES: rulesRows(); break;
+            case RULE: ruleRows(); break;
             default: rawRows(); break;
         }
         FrameLayout.LayoutParams fl = new FrameLayout.LayoutParams(MATCH, MATCH);
@@ -325,6 +327,8 @@ final class Pages {
                 row("Trips", a.tripsOn() ? "On" : "Off. Distance, time and where the car stands", () -> open(TRIPS));
                 String due = a.serviceDue();
                 row("Car care", due != null ? due : "Fuel cost and service reminders", due != null ? a.look.warn : a.look.text2, () -> open(CARE));
+                int rn = a.routines().rules.size();
+                row("Routines", rn == 0 ? "Such as: when I start the car, open maps and play music" : rn == 1 ? "1 routine" : rn + " routines", () -> open(RULES));
                 String bad = a.faultLine();
                 row("Car health", bad != null ? bad : a.car.report != null ? "No faults stored" : "Fault codes in plain words. Needs an OBD-II plug", bad != null ? a.look.warn : a.look.text2, () -> open(HEALTH));
                 row("Car data", a.car.live ? "Connected" : a.car.source() == CarLink.OFF ? "Not set up" : a.car.state, () -> open(CAR));
@@ -1039,5 +1043,190 @@ final class Pages {
                         .setMessage(m + ".\n\n" + Health.HOW_SOON[u] + (pending ? "\n\nThe car has seen this once and is waiting to see it again before it stores it." : "")
                                 + "\n\nA code says what the car noticed, not which part to replace.")
                         .setPositiveButton("Close", null).show());
+    }
+
+    // ------------------------------------------------------------------ routines
+
+    private Routines.Rule rule;                 // the one being edited
+
+    private static final String[] DAYS = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+
+    private String clock(int minute) {
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        c.set(java.util.Calendar.HOUR_OF_DAY, minute / 60);
+        c.set(java.util.Calendar.MINUTE, minute % 60);
+        return android.text.format.DateFormat.getTimeFormat(a).format(c.getTime());
+    }
+
+    private String when(Routines.Rule r) {
+        return r.when == Routines.PARK ? "I have parked for " + r.value + " min" : r.when == Routines.FAST ? "I drive faster than " + Math.round(kmOut(r.value)) + " " + a.unitName() : Routines.WHEN[r.when];
+    }
+
+    private String days(Routines.Rule r) {
+        if (r.days == 127) return "Every day";
+        if (r.days == 0b0111110) return "Weekdays";
+        if (r.days == 0b1000001) return "Weekends";
+        StringBuilder b = new StringBuilder();
+        for (int i = 1; i <= 7; i++) if ((r.days >> i % 7 & 1) == 1) b.append(b.length() == 0 ? "" : ", ").append(DAYS[i % 7]);
+        return b.length() == 0 ? "Never" : b.toString();
+    }
+
+    private String time(Routines.Rule r) { return r.from < 0 ? "Any time" : clock(r.from) + " to " + clock(r.to); }
+
+    private String then(Routines.Act x) {
+        switch (x.what) {
+            case Routines.OPEN: return "Open " + a.labelOf(x.arg);
+            case Routines.VOLUME: return "Set the volume to " + x.arg + "%";
+            case Routines.SAY: return "Say \u201c" + x.arg + "\u201d";
+            default: return Routines.THEN[x.what];
+        }
+    }
+
+    private String steps(Routines.Rule r) {
+        StringBuilder b = new StringBuilder();
+        for (Routines.Act x : r.acts) { String t = then(x); b.append(b.length() == 0 ? t : ", then " + Character.toLowerCase(t.charAt(0)) + t.substring(1)); }
+        return b.length() == 0 ? "Does nothing yet" : b.toString();
+    }
+
+    private View rulesCard() {
+        LinearLayout c = card();
+        c.addView(text("When this happens, do that", 26, a.look.text, true));
+        TextView t = text("CarDash follows your routines by itself, also while maps or music is in front.", 19, a.look.text2, false);
+        t.setPadding(0, k(12), 0, 0);
+        c.addView(t);
+        c.addView(new View(a), lp(1, a.port ? k(16) : 0, a.port ? 0 : 1f));
+        c.addView(button("New routine", true, this::newRule), new LinearLayout.LayoutParams(MATCH, k(64)));
+        return c;
+    }
+
+    private void rulesRows() {
+        final Routines l = a.routines();
+        if (l.rules.isEmpty()) row("No routines yet", "Start from an example with New routine, then change what you like", null);
+        if (l.needsGps() && a.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED)
+            row("Allow location", "Driving off, parking and speed come from the GPS", a.look.warn, () -> a.requestPermissions(
+                    new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, 1));
+        for (final Routines.Rule r : l.rules) {
+            String w = when(r), at = (r.from < 0 ? "" : ", " + time(r)) + (r.days == 127 ? "" : ", " + days(r).toLowerCase(Locale.getDefault()));
+            toggle((r.when > Routines.FAST ? "When " + Character.toLowerCase(w.charAt(0)) + w.substring(1) : "When " + w) + at, steps(r), a.look.text2, r.on, on -> { r.on = on; a.saveRoutines(); refresh(); });
+            LinearLayout x = (LinearLayout) list.getChildAt(list.getChildCount() - 1);
+            x.getChildAt(1).setClickable(true);                  // the switch switches; the rest of the line opens the routine
+            x.getChildAt(1).setOnClickListener(v -> { r.on = !r.on; a.saveRoutines(); refresh(); });
+            x.setOnClickListener(v -> { rule = r; open(RULE); });
+        }
+    }
+
+    private void newRule() {
+        final String[] n = {"Start: open maps and play music", "Parked: pause music and start the screensaver", "Dark: turn the volume down a little", "Start from nothing"};
+        new AlertDialog.Builder(a, a.dlg()).setTitle("New routine").setItems(n, (d, i) -> {
+            Routines.Rule r = new Routines.Rule();
+            if (i == 0) {
+                r.acts.add(new Routines.Act(Routines.PLAY, ""));
+                if (a.mapsPkg != null) r.acts.add(new Routines.Act(Routines.OPEN, a.mapsPkg));
+            } else if (i == 1) {
+                r.when = Routines.PARK;
+                r.value = 2;
+                r.acts.add(new Routines.Act(Routines.PAUSE, ""));
+                r.acts.add(new Routines.Act(Routines.SAVER, ""));
+            } else if (i == 2) {
+                r.when = Routines.DARK;
+                r.acts.add(new Routines.Act(Routines.VOLUME, "40"));
+            }
+            a.routines().rules.add(r);
+            a.saveRoutines();
+            rule = r;
+            open(RULE);
+        }).setNegativeButton("Cancel", null).show();
+    }
+
+    private View ruleCard() {
+        LinearLayout c = card();
+        final Routines.Rule r = rule;
+        String w = when(r);
+        c.addView(text("When " + (r.when > Routines.FAST ? Character.toLowerCase(w.charAt(0)) + w.substring(1) : w), 26, a.look.text, true));
+        TextView t = text(steps(r) + ".", 20, a.look.text2, false);
+        t.setPadding(0, k(12), 0, 0);
+        c.addView(t);
+        c.addView(new View(a), lp(1, a.port ? k(16) : 0, a.port ? 0 : 1f));
+        c.addView(button("Try it now", !r.acts.isEmpty(), () -> { if (r.acts.isEmpty()) a.toast("Add a step first"); else a.run(r); }), new LinearLayout.LayoutParams(MATCH, k(64)));
+        return c;
+    }
+
+    private void kept() { a.saveRoutines(); refresh(); }
+
+    private void ruleRows() {
+        final Routines.Rule r = rule;
+        row("When", when(r), this::pickWhen);
+        row("Time of day", time(r), () -> {
+            if (r.from >= 0) { r.from = r.to = -1; kept(); return; }
+            pickTime("From", 6 * 60, f -> pickTime("Until", 10 * 60, u -> { r.from = f; r.to = u; kept(); }));
+        });
+        row("Days", days(r), () -> {
+            boolean[] on = new boolean[7];
+            for (int i = 0; i < 7; i++) on[i] = (r.days >> i & 1) == 1;
+            new AlertDialog.Builder(a, a.dlg()).setTitle("Days").setMultiChoiceItems(new java.text.DateFormatSymbols().getWeekdays().length == 8
+                    ? java.util.Arrays.copyOfRange(new java.text.DateFormatSymbols().getWeekdays(), 1, 8) : DAYS, on, (d, i, x) -> on[i] = x)
+                    .setPositiveButton("Save", (d, w) -> { r.days = 0; for (int i = 0; i < 7; i++) if (on[i]) r.days |= 1 << i; kept(); }).setNegativeButton("Cancel", null).show();
+        });
+        for (int i = 0; i < r.acts.size(); i++) {
+            final int n = i;
+            row((i == 0 ? "Then: " : "And: ") + then(r.acts.get(i)), "Tap to change or remove", () -> new AlertDialog.Builder(a, a.dlg()).setTitle(then(r.acts.get(n)))
+                    .setItems(n == 0 ? new String[]{"Change it", "Remove it"} : new String[]{"Change it", "Remove it", "Do it earlier"}, (d, x) -> {
+                        if (x == 0) { pickAct(n); return; }
+                        Routines.Act was = r.acts.remove(n);
+                        if (x == 2) r.acts.add(n - 1, was);
+                        kept();
+                    }).setNegativeButton("Cancel", null).show());
+        }
+        if (r.acts.size() < Routines.MOST) row("Add a step", r.acts.isEmpty() ? "What should happen?" : null, () -> pickAct(-1));
+        row("Delete this routine", null, () -> { a.routines().rules.remove(r); a.saveRoutines(); back(); });
+        if (r.when == Routines.PARK) row("Good to know", "If switching the ignition off also puts this unit to sleep, choose a short time or it won't get there", null);
+    }
+
+    private interface Minute { void at(int m); }
+
+    private void pickTime(String title, int start, final Minute m) {
+        android.app.TimePickerDialog d = new android.app.TimePickerDialog(a, a.dlg(), (v, h, x) -> m.at(h * 60 + x), start / 60, start % 60, android.text.format.DateFormat.is24HourFormat(a));
+        d.setTitle(title);
+        d.show();
+    }
+
+    private void pickWhen() {
+        final Routines.Rule r = rule;
+        new AlertDialog.Builder(a, a.dlg()).setTitle("When").setItems(Routines.WHEN, (d, w) -> {
+            if (w == Routines.PARK) form("Parked", new String[]{"For how many minutes"}, new String[]{r.when == w ? "" + r.value : "2"}, null, (x, y) -> {
+                double v = num(x[0]);
+                if (v < 1 || v > 600) return "Between 1 and 600";
+                r.when = w; r.value = (int) v;
+                a.saveRoutines();
+                return null;
+            });
+            else if (w == Routines.FAST) form("Speed", new String[]{"Faster than (" + a.unitName() + ")"}, new String[]{r.when == w ? "" + Math.round(kmOut(r.value)) : a.mph() ? "70" : "110"}, null, (x, y) -> {
+                double v = num(x[0]);
+                if (v < 10 || v > 300) return "Between 10 and 300";
+                r.when = w; r.value = (int) Math.round(kmIn(v));
+                a.saveRoutines();
+                return null;
+            });
+            else { r.when = w; r.value = 0; kept(); }
+        }).setNegativeButton("Cancel", null).show();
+    }
+
+    /** @param at the step to replace, or -1 for a new one */
+    private void pickAct(final int at) {
+        final Routines.Rule r = rule;
+        final java.util.function.Consumer<Routines.Act> put = x -> { if (at < 0) r.acts.add(x); else r.acts.set(at, x); kept(); };
+        new AlertDialog.Builder(a, a.dlg()).setTitle("What should happen?").setItems(Routines.THEN, (d, w) -> {
+            if (w == Routines.OPEN) a.pickApp("Open which app?", null, false, p -> { if (p != null) put.accept(new Routines.Act(w, p)); });
+            else if (w == Routines.VOLUME) {
+                final String[] v = {"10", "20", "30", "40", "50", "60", "70", "80"}, n = new String[v.length];
+                for (int i = 0; i < v.length; i++) n[i] = v[i] + "%";
+                new AlertDialog.Builder(a, a.dlg()).setTitle("How loud?").setItems(n, (e, i) -> put.accept(new Routines.Act(w, v[i]))).show();
+            } else if (w == Routines.SAY) form("Say something", new String[]{"What to say"}, new String[]{""}, null, (x, y) -> {
+                if (x[0].isEmpty()) return "Type a few words";
+                put.accept(new Routines.Act(w, x[0]));
+                return null;
+            });
+            else put.accept(new Routines.Act(w, ""));
+        }).setNegativeButton("Cancel", null).show();
     }
 }

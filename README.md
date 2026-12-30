@@ -66,6 +66,8 @@ no third-party libraries, an APK under 0.5 MB, and zero frames drawn when nothin
   puts the parked car's place on your phone.
 - **Car health**: fault codes in plain words from an OBD-II plug, and a warning on the island if the engine
   gets too hot or the battery isn't charging.
+- **Routines**: "when I start the car on weekday mornings, play music and open maps". On Android 10 and
+  newer, apps can only be opened this way while the dashboard is in front.
 - **Performance page**: CarDash rates the head unit, picks settings it can hold, and warns you before
   you turn on something heavy.
 - **Live car on the road**: a glossy car that drives with your GPS speed, in a **top-down** or
@@ -563,6 +565,7 @@ app/src/main/java/xyz/ox1de/cardash/
 ├── CarLink.java          finds and reads a CAN box or OBD-II plug
 ├── TripLog.java, TripService.java, Qr.java   trips, fuel, service reminders, parking code
 ├── Health.java           fault codes in plain words, heat and battery watch
+├── Routines.java         the owner's rules and when they are due
 ├── CarCodec.java         CAN box frames, box types, OBD-II decoding
 ├── DriveView.java        speed-driven road, top-down car and chase cam; frame scheduling
 ├── Pace.java            60 / 30 fps pacing for long animations, measured per unit
@@ -587,6 +590,7 @@ tools/
 ├── CarCodecCheck.java    checks for the car data reader (run by CI)
 ├── TripLogCheck.java     checks for the trip log (run by CI)
 ├── HealthCheck.java      checks for fault codes and warnings (run by CI)
+├── RoutinesCheck.java    checks for routines (run by CI)
 ├── version.sh            tag → versionName / versionCode
 ├── cargen.py             top-down car art generator
 └── rearart/              chase-cam car art pipeline
