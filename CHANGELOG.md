@@ -3,7 +3,10 @@
 All notable changes to CarDash. Versions follow `MAJOR.MINOR[.PATCH]`; pre-releases are tagged
 `vX.Y-betaN`. Each `## vX.Y` section below becomes the notes of the matching GitHub release.
 
-## v4.1 — not released yet
+## v4.1 — 2026-12-31
+
+This release also brings everything listed under v4.0 below: the new look, the island, car data for any
+car and the Performance page. v4.0 itself was only out as a beta.
 
 ### Added
 - **Trips** (off until you turn it on in *Settings → Driving → Trips*): distance, time, average and top
@@ -24,7 +27,7 @@ All notable changes to CarDash. Versions follow `MAJOR.MINOR[.PATCH]`; pre-relea
   app, calling a number, or asking about the time, speed, fuel, doors, faults or your trip. It uses the
   unit's own speech service, so it needs one installed. Nothing listens before you tap.
 
-## v4.0 — 2026-12-31
+## v4.0 — 2026-12-31 (beta only)
 
 A new dashboard. Your settings, plate, badge and apps carry over.
 
