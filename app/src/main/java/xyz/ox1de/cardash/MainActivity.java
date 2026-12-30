@@ -443,6 +443,7 @@ public class MainActivity extends Activity {
             startLocation();
             connectMedia();
             updateCamSession(); // Dash cam layout: bring the tile back
+            linkBack();
             car.start();
             tyreFeed.start();
             trips().watcher = MainActivity.this::tripChanged;
@@ -477,6 +478,8 @@ public class MainActivity extends Activity {
     protected void onPause() {
         super.onPause();
         hushVoice();
+        ui.removeCallbacks(linkLook);
+        leftAt = SystemClock.elapsedRealtime();
         ui.removeCallbacks(weatherTick);
         resumed = false;
         Diag.log("life", "onPause (another app or the screen took over)");
@@ -1694,6 +1697,7 @@ public class MainActivity extends Activity {
                 gridAdapter.notifyDataSetChanged();
                 buildDock();
                 shareLabels();
+                linkApp = null;
                 if (!needAccess && ctl == null) setT(appTv, playerLabel());
                 List<Runnable> run = new ArrayList<>(afterLoad);
                 afterLoad.clear();
@@ -1754,6 +1758,7 @@ public class MainActivity extends Activity {
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
         booster.noteLaunch(pkg);
         noteRecent(pkg);
+        launched = pkg;
         startSafe(i);
     }
 
@@ -2444,6 +2449,7 @@ public class MainActivity extends Activity {
         @Override public void islandNext() { skip(true); }
         @Override public void islandOpenPlayer() { openPlayer(); }
         @Override public void islandClock() { if (drawerOpen) hideDrawer(); pages.close(); showSaver(true); }
+        @Override public void islandBackToLink() { openLink(); }
         @Override public void islandHush() { hushVoice(); }
         @Override public void islandOpenHealth() { warnSeen = warnKey(); watchCar(); pages.open(warnSeen >= 100 ? Pages.TYRES : Pages.HEALTH); }
         @Override public void islandOpenCar() { pages.open(Pages.CAR); }
@@ -2888,6 +2894,11 @@ public class MainActivity extends Activity {
                 launch(phonePkg);
                 break;
             }
+            case Voice.LINK:
+                if (linkApp() == null) { answer("I can't find that app", "Choose it in Settings, Island", false); break; }
+                answer("Opening " + linkName(), said, false);
+                openLink();
+                break;
             case Voice.OPEN: {
                 List<String> names = new ArrayList<>();
                 for (AppEntry e : apps) names.add(e.label);
@@ -3135,6 +3146,98 @@ public class MainActivity extends Activity {
         return t < 0 ? watch.now : 100 + t * 10 + tyreFeed.tyres.state(t);
     }
 
+    // ---- the way back to Android Auto or CarPlay, while it runs behind the dashboard
+
+    private static final Link link = new Link();             // outlives the activity, like the session it watches
+    private long leftAt;
+    private String launched, linkApp;                        // opened from here last; the phone link app, "" = none
+    private final Runnable linkLook = this::lookLink;
+
+    boolean linkOn() { return sp.getBoolean("linkBack", true); }
+
+    /** The app that carries Android Auto or CarPlay on this unit: the owner's choice, else the likeliest one. null = none. */
+    String linkApp() {
+        String own = sp.getString("linkApp", null);
+        if (own != null && installed(own)) return own;
+        if (linkApp == null && appsLoaded) {
+            int best = 0;
+            linkApp = "";
+            for (AppEntry e : apps) { int f = Link.fits(e.pkg, e.label); if (f > best) { best = f; linkApp = e.pkg; } }
+        }
+        return linkApp == null || linkApp.isEmpty() ? null : linkApp;
+    }
+
+    String linkName() {
+        String p = linkApp();
+        return Link.name(sp.getInt("linkName", 0), p == null ? null : labelOf(p), (linkSigns & 8) != 0);
+    }
+
+    void openLink() {
+        String p = linkApp();
+        Intent i = p == null ? null : pm.getLaunchIntentForPackage(p);
+        if (i == null) { toast("Choose the Android Auto or CarPlay app in Settings, Island"); return; }
+        booster.noteLaunch(p);
+        noteRecent(p);
+        launched = p;
+        startSafe(i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK));     // only brings it forward: a reset could restart the session
+    }
+
+    /** The dashboard is in front again. What was in front before it? */
+    private void linkBack() {
+        ui.removeCallbacks(linkLook);
+        if (!linkOn()) { island.setLink(null); return; }
+        final long away = leftAt == 0 ? 0 : SystemClock.elapsedRealtime() - leftAt;
+        final String from = launched;
+        final boolean restarted = leftAt == 0;
+        launched = null;
+        loadApps(() -> {
+            final String p = linkApp();
+            if (p == null) { island.setLink(null); return; }
+            bg.execute(() -> {
+                String seen = away > 0 ? booster.lastInFront(away) : null;
+                int signs = readSigns(p);
+                // without Usage access: opened from here, or it came up by itself while the phone is on this unit's Wi-Fi
+                boolean was = seen != null ? seen.equals(p) : p.equals(from) || (from == null && (signs & Link.WIFI) != 0 && (restarted ? recents().indexOf(p) == 0 : away > 3000));
+                ui.post(() -> {
+                    link.back(was, away >= NEW_SESSION_MS);
+                    if (was) Diag.log("link", "came from the phone link app, signs " + signs);
+                    if (resumed) lookLink();
+                });
+            });
+        });
+    }
+
+    void linkChanged() { if (resumed) lookLink(); }
+
+    private volatile int linkSigns;                          // Link's signs, and 8 for an iPhone on the cable
+
+    private void lookLink() {
+        ui.removeCallbacks(linkLook);
+        final String p = linkApp();
+        if (p == null || !linkOn()) { island.setLink(null); return; }
+        bg.execute(() -> {
+            linkSigns = readSigns(p);
+            ui.post(() -> {
+                if (!resumed) return;
+                boolean on = link.look(linkSigns & 7, SystemClock.elapsedRealtime());
+                island.setLink(on ? linkName() : null);
+                ui.postDelayed(linkLook, link.waiting() ? 3000 : on ? 10_000 : 30_000);
+            });
+        });
+    }
+
+    private int readSigns(String p) {
+        int s = PhoneLink.hosted() != null ? Link.WIFI : 0;
+        try {
+            for (android.hardware.usb.UsbDevice d : getSystemService(android.hardware.usb.UsbManager.class).getDeviceList().values()) {
+                if (d.getVendorId() == 0x18D1 && d.getProductId() >= 0x2D00 && d.getProductId() <= 0x2D05) s |= Link.USB;     // an Android phone in accessory mode
+                if (d.getVendorId() == 0x05AC && (d.getProductId() & 0xFF00) == 0x1200) s |= Link.USB | 8;                      // an iPhone
+            }
+        } catch (RuntimeException ignored) { }
+        if (PhoneLink.sounds(msm, listenerCn, p)) s |= Link.SOUND;
+        return s;
+    }
+
     // ---- tyre pressure
 
     final TyreFeed tyreFeed = new TyreFeed(this);
@@ -3189,6 +3292,7 @@ public class MainActivity extends Activity {
             case Keys.BOARD: inFront(() -> useBoard((boards.indexOf(board()) + 1) % boards.size())); break;
             case Keys.CAMERA: inFront(this::openCam); break;
             case Keys.SAVER: inFront(() -> showSaver(true)); break;
+            case Keys.LINK: openLink(); break;
             default: launch(x.arg); break;
         }
         return true;

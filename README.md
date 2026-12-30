@@ -70,6 +70,7 @@ no third-party libraries, an APK under 0.5 MB, and zero frames drawn when nothin
   five dashboards to switch between.
 - **Weather** for where you are, on a card and on the road: when it rains outside, it rains behind your car.
   Off by default. Forecast by [Open-Meteo.com](https://open-meteo.com/), needs internet.
+- **Back to Android Auto or CarPlay**: one tap on the island while it runs behind the dashboard
 - **Steering wheel buttons**: teach CarDash what each button does, also while another app is in front
 - **Tyre pressure**: from a USB receiver or Bluetooth valve caps, with a warning on the island when one is low
 - **Speed limits**: the road's limit on a sign beside your speed, also without internet. Australia so far;
@@ -582,6 +583,7 @@ app/src/main/java/xyz/ox1de/cardash/
 ├── BoardView.java        the picture of it that you drag cards in
 ├── Gauge.java            the ring or bar with the speed
 ├── InfoCard.java         a dashboard card with a line and three figures
+├── Link.java             is Android Auto or CarPlay still running behind the dashboard
 ├── Keys.java             which steering wheel button does what
 ├── TyreFeed.java         listens to tyre sensors: USB receivers and Bluetooth valve caps
 ├── TyrePlug.java         lets Android remember that CarDash may use the USB receiver
@@ -612,6 +614,7 @@ tools/
 ├── build-local.sh        SDK-free build (aapt2, D8, apksig)
 ├── BoardCheck.java       checks for saved dashboards (run by CI)
 ├── CarCodecCheck.java    checks for the car data reader (run by CI)
+├── LinkCheck.java        checks for the way back to Android Auto (run by CI)
 ├── KeysCheck.java        checks for the steering wheel buttons (run by CI)
 ├── TyresCheck.java       checks for the tyre sensors (run by CI)
 ├── LimitsCheck.java      checks for the speed limits (run by CI)

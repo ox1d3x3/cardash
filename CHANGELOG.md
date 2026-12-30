@@ -3,6 +3,18 @@
 All notable changes to CarDash. Versions follow `MAJOR.MINOR[.PATCH]`; pre-releases are tagged
 `vX.Y-betaN`. Each `## vX.Y` section below becomes the notes of the matching GitHub release.
 
+## v4.6 — not released yet
+
+### Added
+- **Back to Android Auto or CarPlay**: while it runs behind the dashboard, the island says so, and one
+  tap goes back to it. Music stays beside it as a round bubble. It goes away when the phone disconnects.
+- CarDash finds the app that carries it on your unit. If it picks the wrong one, or you want it called
+  something else, see *Settings → Island*.
+- Also by voice, "back to Android Auto", and as a steering wheel button.
+
+### Fixed
+- The memory cleaner now also leaves Headunit Reloaded and similar phone link apps alone.
+
 ## v4.5 — not released yet
 
 ### Added

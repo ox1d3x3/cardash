@@ -21,7 +21,7 @@ import android.view.View;
 
 /**
  * The island: a black capsule at the top of the screen. At rest it is the clock. Music, a call, a
- * message, a turn from the maps app, a volume change or an open door grow out of it, and a tap opens
+ * message, the way back to Android Auto, a turn from the maps app, a volume change or an open door grow out of it, and a tap opens
  * the full version with its buttons. A second thing going on waits beside it as a round bubble.
  *
  * Which one shows is decided by urgency (see {@link #pick}). Something that needs the driver (a door
@@ -33,7 +33,7 @@ import android.view.View;
  */
 public class IslandView extends View {
 
-    static final int IDLE = 0, MUSIC = 1, NAV = 2, VOLUME = 3, MESSAGE = 4, DOOR = 5, WARN = 6, ASK = 7, CALL = 8, KINDS = 9;
+    static final int IDLE = 0, MUSIC = 1, NAV = 2, LINK = 3, VOLUME = 4, MESSAGE = 5, DOOR = 6, WARN = 7, ASK = 8, CALL = 9, KINDS = 10;
 
     interface Host {
         void islandPrev();
@@ -48,13 +48,14 @@ public class IslandView extends View {
         void islandHush();
         void islandOpenNav();
         void islandClock();
+        void islandBackToLink();
         boolean islandMoving();
     }
 
     static final int INK = 0xFF080B12, WHITE = 0xFFF2F5FA, SOFT = 0xFFAAB5C9, RAISED = 0xFF222B3F, AMBER = 0xFFFFB454,
             BLUE = 0xFF8CC8FF, GREEN = 0xFF6FE0A4, RED = 0xFFD9364A, LINE = 0xFF39435A;
-    static final int[][] SMALL = {{116, 52}, {330, 52}, {384, 52}, {300, 52}, {372, 52}, {384, 52}, {384, 52}, {384, 52}, {330, 52}};
-    static final int[][] BIG = {null, {560, 180}, {560, 124}, null, {620, 124}, {560, 184}, {600, 136}, {540, 124}, {540, 124}};
+    static final int[][] SMALL = {{116, 52}, {330, 52}, {384, 52}, {408, 52}, {300, 52}, {372, 52}, {384, 52}, {384, 52}, {384, 52}, {330, 52}};
+    static final int[][] BIG = {null, {560, 180}, {560, 124}, null, null, {620, 124}, {560, 184}, {600, 136}, {540, 124}, {540, 124}};
 
     Host host;
     boolean enabled = true;           // off: only the clock, never grows
@@ -68,6 +69,7 @@ public class IslandView extends View {
     float progress;                   // 0..1, read when the open music view draws
     String navTitle, navText;
     Bitmap navIcon;
+    String linkName;                  // "Android Auto" while it runs behind the dashboard
     int volume, volumeMax = 1;
     long volumeUntil;
     String msgFrom, msgText;
@@ -95,7 +97,7 @@ public class IslandView extends View {
     private final RectF rf = new RectF();
     private final Matrix m = new Matrix();
     private Bitmap shaderOf;
-    private final Drawable iMic, iWarn, iDoor, iMsg, iPhone, iPrev, iNext, iPlay, iPause, iVol, iNav;
+    private final Drawable iMic, iWarn, iDoor, iMsg, iPhone, iPrev, iNext, iPlay, iPause, iVol, iNav, iLink;
     private final int[] hit = new int[12];     // up to three buttons in the open view: l t r b, view px
     private int hits, pressed = -2;
     private StaticLayout msgLayout;
@@ -118,6 +120,7 @@ public class IslandView extends View {
         iPause = ic(R.drawable.ic_pause);
         iVol = ic(R.drawable.ic_volume);
         iNav = ic(R.drawable.ic_map);
+        iLink = ic(R.drawable.ic_return);
         num.setTypeface(c.getResources().getFont(R.font.num_medium));
         num.setFontFeatureSettings("tnum");
         txt.setTypeface(c.getResources().getFont(R.font.ui));
@@ -165,6 +168,13 @@ public class IslandView extends View {
     }
 
     void setNav(String t, String x, Bitmap icon) { navTitle = t; navText = x; navIcon = icon; update(); }
+
+    /** Android Auto or CarPlay runs behind the dashboard: one tap goes back. null = it doesn't. */
+    void setLink(String name) {
+        if (TextUtils.equals(name, linkName)) return;
+        linkName = name;
+        update();
+    }
 
     void showVolume(int v, int max) {
         volume = v;
@@ -232,6 +242,7 @@ public class IslandView extends View {
         switch (k) {
             case MUSIC: return playing && !title.isEmpty();
             case NAV: return navTitle != null;
+            case LINK: return linkName != null;
             case VOLUME: return now < volumeUntil;
             case MESSAGE: return msgFrom != null && (now < msgUntil || (open && shown == MESSAGE));
             case DOOR: return doorText != null;
@@ -260,7 +271,7 @@ public class IslandView extends View {
         if (k == VOLUME && open) return;          // don't fold an open view for a volume click
         go(k, o, b);
         String d = k == CALL ? "Call from " + caller : k == DOOR ? doorText : k == WARN ? warnText : k == ASK ? askText : k == MESSAGE ? "Message from " + msgFrom
-                : k == MUSIC ? "Playing " + title : k == NAV ? navTitle : "";
+                : k == MUSIC ? "Playing " + title : k == NAV ? navTitle : k == LINK ? "Back to " + linkName : "";
         setContentDescription(clock + (d.isEmpty() ? "" : ", " + d));
     }
 
@@ -341,6 +352,7 @@ public class IslandView extends View {
 
     private void tap(int p) {
         if (host == null) return;
+        if (p == -3 && bubble == LINK || p == -1 && shown == LINK) { host.islandBackToLink(); return; }
         if (p == -3) { chosen = bubble; open = false; update(); return; }
         if (p == -1) {
             if (shown == IDLE) host.islandClock();
@@ -409,6 +421,7 @@ public class IslandView extends View {
         c.drawCircle(x, 26, 26 * k, fill);
         if (bubble == MUSIC) cover(c, x - 17, 9, 34, 17, k);
         else if (bubble == NAV) icon(c, iNav, x - 13, 13, 26, BLUE, k);
+        else if (bubble == LINK) icon(c, iLink, x - 13, 13, 26, GREEN, k);
         else if (bubble == MESSAGE) icon(c, iMsg, x - 13, 13, 26, BLUE, k);
         else if (bubble == DOOR) icon(c, iDoor, x - 13, 13, 26, AMBER, k);
         else if (bubble == WARN) icon(c, iWarn, x - 13, 13, 26, AMBER, k);
@@ -472,6 +485,10 @@ public class IslandView extends View {
             case NAV:
                 if (navIcon != null) navIcon(c, x, 11, 30, a); else icon(c, iNav, x, 13, 26, BLUE, a);
                 text(c, bold, navTitle, x + 40, 33, 20, al(WHITE, a), right - x - 40);
+                break;
+            case LINK:
+                icon(c, iLink, x, 13, 26, GREEN, a);
+                text(c, bold, "Back to " + linkName, x + 38, 33, 20, al(WHITE, a), right - x - 38);
                 break;
             case VOLUME: {
                 icon(c, iVol, x, 14, 24, WHITE, a);

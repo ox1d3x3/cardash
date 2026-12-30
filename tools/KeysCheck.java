@@ -23,7 +23,7 @@ public final class KeysCheck {
         is("same text", l.text(), k.text());
         is("broken lines", Keys.load("k87\nq1\t2\nk5\t99\nk6\t13\nk7\t13\t\nk8\t6").text(), "k8\t6\t\n");
         is("none", Keys.load(null).map.size(), 0);
-        is("a name for each action", Keys.ACTIONS.length, Keys.OPEN + 1);
+        is("a name for each action", Keys.ACTIONS.length, Keys.LINK + 1);
         System.out.println("keys: " + ok + " ok, " + bad + " failed");
         if (bad > 0) System.exit(1);
     }

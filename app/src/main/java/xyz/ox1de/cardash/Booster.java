@@ -164,6 +164,24 @@ final class Booster {
         }
     }
 
+    /** The app that was in front before CarDash, looking back a little further than ms. null without Usage access. */
+    String lastInFront(long ms) {
+        if (!usageAccess()) return null;
+        String p = null;
+        try {
+            android.app.usage.UsageStatsManager usm = ctx.getSystemService(android.app.usage.UsageStatsManager.class);
+            long now = System.currentTimeMillis();
+            android.app.usage.UsageEvents l = usm.queryEvents(now - ms - 10_000, now + 1000);
+            android.app.usage.UsageEvents.Event e = new android.app.usage.UsageEvents.Event();
+            while (l != null && l.hasNextEvent()) {
+                l.getNextEvent(e);
+                if (e.getEventType() == android.app.usage.UsageEvents.Event.MOVE_TO_FOREGROUND && !ctx.getPackageName().equals(e.getPackageName())
+                        && !"com.android.systemui".equals(e.getPackageName())) p = e.getPackageName();
+            }
+        } catch (Exception ignored) { }
+        return p;
+    }
+
     // ------------------------------------------------------------------ memory
 
     ActivityManager.MemoryInfo mem() {
@@ -218,7 +236,9 @@ final class Booster {
     }
 
     Set<String> protectedSet(Set<String> dock, String player) {
-        Set<String> p = set("boostNever");
+        Set<String> p = new HashSet<>(set("boostNever"));
+        String link = sp.getString("linkApp", null);          // the owner's Android Auto or CarPlay app
+        if (link != null) p.add(link);
         p.addAll(carApps());
         if (keepDock() && dock != null) p.addAll(dock);
         if (player != null) p.add(player);

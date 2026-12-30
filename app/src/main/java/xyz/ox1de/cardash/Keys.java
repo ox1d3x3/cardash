@@ -7,9 +7,9 @@ import java.util.Map;
 /** Which steering wheel button does what. Plain Java, no Android (tools/KeysCheck.java runs it as is). */
 final class Keys {
 
-    static final int PLAY = 0, NEXT = 1, PREVIOUS = 2, LOUDER = 3, SOFTER = 4, MUTE = 5, TALK = 6, CALL = 7, READ = 8, HOME = 9, BOARD = 10, CAMERA = 11, SAVER = 12, OPEN = 13;
+    static final int PLAY = 0, NEXT = 1, PREVIOUS = 2, LOUDER = 3, SOFTER = 4, MUTE = 5, TALK = 6, CALL = 7, READ = 8, HOME = 9, BOARD = 10, CAMERA = 11, SAVER = 12, OPEN = 13, LINK = 14;
     static final String[] ACTIONS = {"Play or pause", "Next song", "Previous song", "Louder", "Softer", "Sound off or on", "Talk to CarDash", "Answer or end a call",
-            "Read the message aloud", "Show CarDash", "Next dashboard", "Dash cam", "Clock screensaver", "Open an app"};
+            "Read the message aloud", "Show CarDash", "Next dashboard", "Dash cam", "Clock screensaver", "Open an app", "Android Auto or CarPlay"};
 
     /** What a button does; arg is the app's package for OPEN. */
     static final class Act {
