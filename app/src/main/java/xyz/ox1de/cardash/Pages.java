@@ -369,8 +369,12 @@ final class Pages {
             case 4:
                 int m = a.saverMinutes();
                 row("Start by itself", m == 0 ? "Off" : "After " + m + " min parked and untouched", a::pickSaver);
-                toggle("Parked car", "Your car under the clock", "saverCar", true, a::applyCar);
-                toggle("Sleepy cat", "Naps on the parked car", "saverCat", true, a::applyCar);
+                row("Style", SaverFace.NAMES[a.saverStyle()] + ". " + SaverFace.ABOUT[a.saverStyle()], () -> new AlertDialog.Builder(a, a.dlg()).setTitle("Screensaver style")
+                        .setSingleChoiceItems(SaverFace.NAMES, a.saverStyle(), (d, w) -> { d.dismiss(); sp.edit().putInt("saverStyle", w).apply(); a.applyCar(); }).setNegativeButton("Cancel", null).show());
+                row("See it now", null, () -> { close(); a.showSaver(true); });
+                if (a.saverStyle() != SaverFace.RING) toggle("Worth knowing", "Weather, fuel, open doors and low tyres, as far as CarDash knows them", "saverFacts", true, null);
+                if (a.saverStyle() != SaverFace.BIG) toggle("Parked car", "Your car beside the clock", "saverCar", true, a::applyCar);
+                if (a.saverStyle() != SaverFace.BIG && sp.getBoolean("saverCar", true)) toggle("Sleepy cat", "Naps on the parked car", "saverCat", true, a::applyCar);
                 toggle("Close it when I drive off", "Also when I started it by hand", "saverMoveOff", true, null);
                 break;
             case 5:

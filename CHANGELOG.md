@@ -3,6 +3,16 @@
 All notable changes to CarDash. Versions follow `MAJOR.MINOR[.PATCH]`; pre-releases are tagged
 `vX.Y-betaN`. Each `## vX.Y` section below becomes the notes of the matching GitHub release.
 
+## v4.7 — not released yet
+
+### Changed
+- **A new screensaver**, in three styles (*Settings → Screensaver → Style*). *Parked*: your car in soft
+  light beside a large clock. *Big clock*: the time fills the screen. *Ring clock*: the one you know.
+- The new styles show what's worth knowing while you wait: an open door or a low tyre, the weather, fuel,
+  and how long you've been parked. The song has its cover and keys, and the light takes its colour.
+- The cat still comes to sleep on the car.
+- The new styles redraw once a minute instead of once a second.
+
 ## v4.6 — not released yet
 
 ### Added

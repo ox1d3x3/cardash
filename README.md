@@ -99,7 +99,7 @@ no third-party libraries, an APK under 0.5 MB, and zero frames drawn when nothin
 - **Dash cam**: live DDPAI front camera over Wi-Fi and the wired rear camera, full screen or as a
   home-screen tile, with Android Auto / CarPlay protection.
 - **RAM optimiser** that is careful by design: phone-link and playing apps are never touched.
-- **Screensaver**: the car parks and locks, beside a ring clock, and a **sleepy cat** wanders in,
+- **Screensaver**: the car parks and locks in soft light, beside a large clock, the weather and the song, and a **sleepy cat** wanders in,
   hops onto the roof and curls up. Tap and it bolts, then the dashboard comes back.
 - **Auto day / night theme** that switches instantly, with no restart and no flash.
 - **Updates itself from GitHub**: a yellow update icon appears when there's a new release; one tap
@@ -248,7 +248,7 @@ updates itself, so there is nothing to copy over by USB after the first install.
   key in all apps** (or long-press the date, or *Settings → Screensaver → Start now*). The car
   rolls into a parking bay, brakes and flashes its indicators as it locks; beside it a ring clock
   with a 60-tick seconds ring, date, **media controls** (previous / play-pause / next), now
-  playing, and your speed if you pull away. *Settings → Parked car on screensaver* turns the car
+  playing, and your speed if you pull away. *Settings → Screensaver* has three styles, and turns the car
   off. The media controls work without closing the screensaver; a touch anywhere else wakes the
   dashboard without pressing what's underneath.
   **Driving off closes it**: two GPS fixes in a row above about 8 km/h (or the head unit waking up
@@ -464,7 +464,7 @@ CarDash is built to cost nothing when nothing changes.
   redrawn for them; stars twinkle at 12 fps (8 on a slow unit) in the sky layer alone, a shooting
   star runs at full rate only while it flies. All of it stops behind the drawer, the camera, the
   screensaver or another app.
-- **A screensaver that rests.** One redraw a second for the clock. The sleeping cat is painted once
+- **A screensaver that rests.** One redraw a minute, or a second for the ring clock. The sleeping cat is painted once
   into a small picture that breathes by scaling, so its 8-10 redraws a second are a few bitmap
   draws; there is only ever one redraw pending. The car rolls in after the fade from the
   dashboard, so the fade is one still picture and nothing draws underneath once it's done.
@@ -597,6 +597,7 @@ app/src/main/java/xyz/ox1de/cardash/
 ├── RearScene.java        chase-cam road, buildings and sky (sun, moon, stars, clouds)
 ├── CarArt.java           car rendering on a background thread, tinting, number plate
 ├── ClockView.java        screensaver clock and parked car
+├── SaverFace.java        its modern faces: parked and big clock
 ├── ClockDream.java       Android system screensaver ("CarDash Clock")
 ├── MediaListener.java    now playing via notification access
 ├── Booster.java          RAM optimiser (normal and root Deep mode)

@@ -992,6 +992,7 @@ public class MainActivity extends Activity {
         }
         setT(clockTv, clockFmt.format(d));
         island.setClock(clockTv.getText().toString());
+        if (saverOn) saverFacts();
         setT(dateTv, dateFmt.format(d));
         clockBox.show(clockTv.getText().toString(), dateTv.getText().toString());
         // Head units often just suspend on ignition off and keep this screen "open". Suspended time counts
@@ -1062,7 +1063,7 @@ public class MainActivity extends Activity {
         lastFix = SystemClock.elapsedRealtime();
         float s = l.hasSpeed() ? l.getSpeed() : 0f;
         if (s < 0.6f) s = 0f; // kill standstill jitter
-        if (s > 1.4f) movedAt = SystemClock.uptimeMillis();   // 5 km/h: creeping along in a queue counts
+        if (s > 1.4f) { movedAt = SystemClock.uptimeMillis(); movedReal = SystemClock.elapsedRealtime(); }   // 5 km/h: creeping along in a queue counts
         renderSpeed(s);
         saverSpeedCheck(s);
         if (greetShown) { // the car moved off: the speed takes the greeting's place (two fixes, so GPS jitter can't do it)
@@ -1283,7 +1284,7 @@ public class MainActivity extends Activity {
     }
 
     void renderMeta() {
-        if (saverOn) saver.setNowPlaying(nowPlayingLine());   // the screensaver follows the track in every mode
+        if (saverOn) saverTrack();   // the screensaver follows the track in every mode
         feedIsland();
         if (widgetView != null) return; // the app's widget is showing the track: nothing to draw here
         if (needAccess) { loadArt(null, false); return; }
@@ -1432,6 +1433,7 @@ public class MainActivity extends Activity {
             mediaCard.setBackground(look.card(dk(36)));
             prog.setProgressTintList(look.csl(look.accent));
             island.setArt(artBmp, 0);
+            saver.setArt(artBmp, 0);
             return;
         }
         float[] hsv = new float[3];
@@ -1448,6 +1450,7 @@ public class MainActivity extends Activity {
         a[1] = Math.min(Math.max(hsv[1], 0.35f), 0.6f);   // the island is always dark: a light tone of the same colour
         a[2] = 1f;
         island.setArt(artBmp, android.graphics.Color.HSVToColor(a));
+        saver.setArt(artBmp, android.graphics.Color.HSVToColor(a));
     }
 
     static int blend(int a, int b, float t) {
@@ -2349,6 +2352,7 @@ public class MainActivity extends Activity {
         drive.setLook(carView(), carStyle(), carColor(), look.light, plateText(), look.bg);
         saver.setCar(sp.getBoolean("saverCar", true) ? carStyle() : -1, sp.getInt("carColor", 0));
         saver.setCat(sp.getBoolean("saverCat", true));
+        saver.setStyle(saverStyle());
     }
 
     // ------------------------------------------------------------------ boot-lid badge (owner's own)
@@ -4293,6 +4297,7 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ screensaver
 
+    long movedReal;  // the same, counting time asleep
     long movedAt;   // uptime of the last GPS fix with the car moving; 0 = not since CarDash started
 
     int saverMinutes() { return sp.getInt("saverMin", 2); }
@@ -4375,6 +4380,31 @@ public class MainActivity extends Activity {
         return super.dispatchKeyEvent(e);
     }
 
+    int saverStyle() { return Math.max(0, Math.min(2, sp.getInt("saverStyle", SaverFace.PARKED))); }
+
+    private void saverTrack() {
+        saver.setNowPlaying(nowPlayingLine());
+        MediaMetadata m = ctl == null ? null : ctl.getMetadata();
+        saver.setTrack(m == null ? null : first(m, MediaMetadata.METADATA_KEY_TITLE, MediaMetadata.METADATA_KEY_DISPLAY_TITLE),
+                m == null ? null : first(m, MediaMetadata.METADATA_KEY_ARTIST, MediaMetadata.METADATA_KEY_ALBUM_ARTIST));
+    }
+
+    /** What's worth knowing while parked: trouble first, then the weather, the fuel, and how long you've stood here. */
+    void saverFacts() {
+        List<SaverFace.Fact> l = new ArrayList<>();
+        if (sp.getBoolean("saverFacts", true)) {
+            String open = car.live ? openDoors() : null, bad = watch.now != Health.FINE ? Health.TITLE[watch.now] : tyreLine();
+            if (open != null && !open.isEmpty()) l.add(new SaverFace.Fact(open, "", true));
+            if (bad != null) l.add(new SaverFace.Fact(bad, "", true));
+            if (weatherOn() && !sky.old(System.currentTimeMillis())) l.add(new SaverFace.Fact(degrees(sky.temp) + "°", weatherLine(), sky.icy()));
+            String fuel = car.live ? carValue(CarCodec.FUEL, car.values.get(CarCodec.FUEL)) : null;
+            if (fuel != null) l.add(new SaverFace.Fact(fuel + "%", "fuel", false));
+            long min = movedReal == 0 ? 0 : (SystemClock.elapsedRealtime() - movedReal) / 60_000;
+            if (min > 0) l.add(new SaverFace.Fact(min < 60 ? min + " min" : min / 60 + " h " + min % 60 + " min", "parked", false));
+        }
+        saver.setFacts(l.size() > 3 ? l.subList(0, 3) : l);
+    }
+
     String nowPlayingLine() {
         MediaMetadata m = ctl == null ? null : ctl.getMetadata();
         if (m == null) return "";
@@ -4418,7 +4448,8 @@ public class MainActivity extends Activity {
         saverAt = SystemClock.elapsedRealtime();
         ui.removeCallbacks(idleR);
         ui.removeCallbacks(ticker);
-        saver.setNowPlaying(nowPlayingLine());
+        saverTrack();
+        saverFacts();
         int v = lastSpeed < 0 ? 0 : Math.round(lastSpeed * (mph() ? 2.23694f : 3.6f));
         saver.setSpeed(v >= 5 ? v + " " + unitName() : "");
         saver.setAlpha(0f);
