@@ -31,6 +31,7 @@ public class TripService extends Service {
         if (log == null) {
             log = new TripLog(new File(c.getFilesDir(), "trips"));
             log.disk = MainActivity.lowPriority("trips");
+            log.keepRoutes = c.getSharedPreferences("cardash", 0).getBoolean("routes", false);
         }
         return log;
     }
@@ -96,7 +97,7 @@ public class TripService extends Service {
             }
             if (!logging(TripService.this)) return;
             TripLog t = log(TripService.this);
-            t.fix(l.getTime(), l.getLatitude(), l.getLongitude(), l.hasSpeed() ? l.getSpeed() : 0, l.hasAccuracy() ? l.getAccuracy() : 50);
+            t.fix(l.getTime(), l.getLatitude(), l.getLongitude(), l.hasSpeed() ? l.getSpeed() : 0, l.hasAccuracy() ? l.getAccuracy() : 50, l.hasBearing() ? l.getBearing() : Float.NaN);
             if (t.trips.size() > filed) Diag.log("trips", "trip filed, " + Math.round(t.trips.get(t.trips.size() - 1).m) + " m");
             filed = t.trips.size();
         }

@@ -33,7 +33,7 @@ import java.util.Locale;
  */
 final class Pages {
 
-    static final int NONE = -1, SETTINGS = 0, PERF = 1, CAR = 2, RAW = 3, TRIPS = 4, CARE = 5, HEALTH = 6, RULES = 7, RULE = 8, VOICE = 9, BOARD = 10, WEATHER = 11, LIMITS = 12, TYRES = 13, KEYS = 14, PARK = 15;
+    static final int NONE = -1, SETTINGS = 0, PERF = 1, CAR = 2, RAW = 3, TRIPS = 4, CARE = 5, HEALTH = 6, RULES = 7, RULE = 8, VOICE = 9, BOARD = 10, WEATHER = 11, LIMITS = 12, TYRES = 13, KEYS = 14, PARK = 15, WEEKS = 16;
 
     final MainActivity a;
     final List<Integer> stack = new ArrayList<>();
@@ -145,7 +145,7 @@ final class Pages {
         b.setContentDescription(stack.size() > 1 ? "Back" : "Close");
         b.setOnClickListener(v -> back());
         head.addView(b, new LinearLayout.LayoutParams(k(66), k(66)));
-        TextView t = text(new String[]{"Settings", "Performance", "Car data", "Raw data", "Trips", "Car care", "Car health", "Routines", "Routine", "Voice control", "Your dashboard", "Weather", "Speed limits", "Tyre pressure", "Wheel buttons", "Parking"}[top()], 30, L.text, true);
+        TextView t = text(new String[]{"Settings", "Performance", "Car data", "Raw data", "Trips", "Car care", "Car health", "Routines", "Routine", "Voice control", "Your dashboard", "Weather", "Speed limits", "Tyre pressure", "Wheel buttons", "Parking", "Your driving"}[top()], 30, L.text, true);
         t.setPadding(k(8), 0, 0, 0);
         head.addView(t);
         LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(MATCH, k(66));
@@ -158,7 +158,7 @@ final class Pages {
         bl.topMargin = k(10);
         root.addView(body, bl);
 
-        View left = top() == SETTINGS ? sections() : top() == PERF ? unitCard() : top() == TRIPS ? tripCard() : top() == CARE ? careCard() : top() == HEALTH ? healthCard() : top() == RULES ? rulesCard() : top() == RULE ? ruleCard() : top() == VOICE ? voiceCard() : top() == BOARD ? boardCard() : top() == WEATHER ? weatherCard() : top() == LIMITS ? limitsCard() : top() == TYRES ? tyreCard() : top() == KEYS ? keysCard() : top() == PARK ? parkCard() : carCard();
+        View left = top() == SETTINGS ? sections() : top() == PERF ? unitCard() : top() == TRIPS ? tripCard() : top() == CARE ? careCard() : top() == HEALTH ? healthCard() : top() == RULES ? rulesCard() : top() == RULE ? ruleCard() : top() == VOICE ? voiceCard() : top() == BOARD ? boardCard() : top() == WEATHER ? weatherCard() : top() == LIMITS ? limitsCard() : top() == TYRES ? tyreCard() : top() == KEYS ? keysCard() : top() == PARK ? parkCard() : top() == WEEKS ? weeksCard() : carCard();
         LinearLayout.LayoutParams ll = a.port ? new LinearLayout.LayoutParams(MATCH, WRAP) : new LinearLayout.LayoutParams(k(top() == SETTINGS ? 300 : 420), MATCH);
         body.addView(left, ll);
         listScroll = new ScrollView(a);
@@ -187,6 +187,7 @@ final class Pages {
             case TYRES: tyreRows(); break;
             case KEYS: keysRows(); break;
             case PARK: parkRows(); break;
+            case WEEKS: weeksRows(); break;
             default: rawRows(); break;
         }
         FrameLayout.LayoutParams fl = new FrameLayout.LayoutParams(MATCH, MATCH);
@@ -782,6 +783,13 @@ final class Pages {
             TripService.sync(a);
             a.renderCar();
         });
+        if (!l.trips.isEmpty()) row("Your driving", "Week by week: distance, fuel cost and how smooth it was", () -> open(WEEKS));
+        toggle("Keep my routes", "Draws each trip on a map. The last " + TripLog.ROUTES + ", on this unit only", a.look.text2, a.sp.getBoolean("routes", false), on -> {
+            a.sp.edit().putBoolean("routes", on).apply();
+            l.keepRoutes = on;
+            if (!on && l.routes() > 0) new AlertDialog.Builder(a, a.dlg()).setTitle("Delete the routes kept so far?")
+                    .setPositiveButton("Delete", (d, w) -> l.clearRoutes()).setNegativeButton("Keep", null).show();
+        });
         if (l.trips.isEmpty()) {
             row("No trips yet", "A trip starts when you drive off and ends after ten minutes parked", null);
         } else {
@@ -797,16 +805,118 @@ final class Pages {
             row("Delete all trips", "Fill-ups and service reminders stay", () -> new AlertDialog.Builder(a, a.dlg()).setTitle("Delete all trips?")
                     .setMessage("This can't be undone.").setPositiveButton("Delete", (d, w) -> { l.clearTrips(); a.renderCar(); refresh(); }).setNegativeButton("Cancel", null).show());
         }
-        row("What is kept", "Times, distances and speeds, and the last place the car stood. Not the route. It never leaves this unit.", null);
+        row("What is kept", "Times, distances and speeds, and the last place the car stood. " + (l.keepRoutes ? "Your routes too, as you chose." : "Not the route.") + " It never leaves this unit.", null);
     }
 
     private void showTrip(TripLog.Trip t) {
         float f = a.mph() ? 2.23694f : 3.6f;
         java.text.DateFormat hm = android.text.format.DateFormat.getTimeFormat(a);
-        new AlertDialog.Builder(a, a.dlg()).setTitle(a.farText(t.m))
-                .setMessage(hm.format(new java.util.Date(t.start)) + " to " + hm.format(new java.util.Date(t.end)) + "\n\nMoving: " + MainActivity.lasted(t.movingMs)
-                        + "\nAverage: " + Math.round(t.avg() * f) + " " + a.unitName() + "\nTop speed: " + Math.round(t.max * f) + " " + a.unitName())
+        int score = t.corners < 0 ? -1 : TripLog.score(t.m, t.brakes + t.starts + t.corners);
+        AlertDialog.Builder box = new AlertDialog.Builder(a, a.dlg()).setTitle(a.farText(t.m));
+        final int[] way = a.trips().route(t);
+        if (way.length > 4) box.setNeutralButton("Show the route", (d, w) -> showRoute(t, way));
+        box.setMessage(hm.format(new java.util.Date(t.start)) + " to " + hm.format(new java.util.Date(t.end)) + "\n\nMoving: " + MainActivity.lasted(t.movingMs)
+                        + "\nAverage: " + Math.round(t.avg() * f) + " " + a.unitName() + "\nTop speed: " + Math.round(t.max * f) + " " + a.unitName()
+                        + (score < 0 ? "" : "\nSmoothness: " + score + " of 100" + (score == 100 ? "" : " (" + hard(t.brakes, t.starts, t.corners) + ")")))
                 .setPositiveButton("Close", null).show();
+    }
+
+    private static String some(int n, String one, String more) { return n == 0 ? "" : n + " " + (n == 1 ? one : more); }
+
+    /** "2 hard stops, 1 quick corner" */
+    private static String hard(int brakes, int starts, int corners) {
+        StringBuilder b = new StringBuilder();
+        for (String s : new String[]{some(brakes, "hard stop", "hard stops"), some(starts, "hard start", "hard starts"), some(corners, "quick corner", "quick corners")})
+            if (!s.isEmpty()) b.append(b.length() == 0 ? "" : ", ").append(s);
+        return b.length() == 0 ? "nothing hard" : b.toString();
+    }
+
+    private void showRoute(TripLog.Trip t, int[] way) {
+        RouteView v = new RouteView(a, way, a.limitFeed.limits, a.look, k(26));
+        LinearLayout c = col();
+        c.setPadding(k(28), k(14), k(28), 0);
+        c.addView(v, new LinearLayout.LayoutParams(MATCH, k(400)));
+        if (v.streets()) c.addView(text("\u00a9 OpenStreetMap contributors, Overture Maps Foundation", 13, a.look.text2, false));
+        new AlertDialog.Builder(a, a.dlg()).setTitle(a.farText(t.m) + " in " + MainActivity.lasted(t.end - t.start)).setView(c).setPositiveButton("Close", null).show();
+    }
+
+    // ------------------------------------------------------------------ your driving, week by week
+
+    private int measure, week = 7;                            // 0 distance, 1 fuel cost, 2 smoothness
+
+    private View weeksCard() {
+        LinearLayout c = card();
+        double m = 0;
+        int b = 0, s = 0, q = 0;
+        long from = midnight(29);
+        java.util.List<TripLog.Trip> all = new ArrayList<>(a.trips().trips);
+        if (a.trips().cur != null) all.add(a.trips().cur);
+        for (TripLog.Trip t : all) if (t.start >= from && t.corners >= 0) { m += t.m; b += t.brakes; s += t.starts; q += t.corners; }
+        int score = TripLog.score(m, b + s + q);
+        c.addView(text(score < 0 ? "Not enough yet" : score >= 90 ? "Very smooth" : score >= 75 ? "Smooth" : score >= 50 ? "A bit brisk" : "Hard on the car", 26, a.look.text, true));
+        if (score >= 0) {
+            LinearLayout r = new LinearLayout(a);
+            r.setGravity(Gravity.BOTTOM);
+            TextView n = text("" + score, 92, a.look.text, false);
+            n.setTypeface(a.getResources().getFont(R.font.num_medium));
+            n.setIncludeFontPadding(false);
+            r.addView(n);
+            TextView of = text("of 100, last 30 days", 19, a.look.text2, false);
+            of.setPadding(k(12), 0, 0, k(12));
+            r.addView(of);
+            r.setPadding(0, k(12), 0, k(8));
+            c.addView(r);
+            fact(c, "Hard stops", "" + b);
+            fact(c, "Hard starts", "" + s);
+            fact(c, "Quick corners", "" + q);
+        }
+        TextView t = text(score < 0 ? "The score shows after a few kilometres. Trips from before this version have none." : "An estimate from GPS, once a second. Braking for someone else counts too.", 17, a.look.text2, false);
+        t.setPadding(0, k(12), 0, 0);
+        c.addView(t);
+        return c;
+    }
+
+    private void weeksRows() {
+        final TripLog l = a.trips();
+        final double per = l.costPerKm();
+        final TripLog.Week[] w = l.weeks(8, TripService.now());
+        if (measure == 1 && Double.isNaN(per)) measure = 0;
+        LinearLayout tabs = new LinearLayout(a);
+        String[] names = {"Distance", "Fuel cost", "Smoothness"};
+        for (int i = 0; i < 3; i++) {
+            final int n = i;
+            LinearLayout.LayoutParams p = lp(0, k(56), 1f);
+            p.rightMargin = k(10);
+            tabs.addView(button(names[i], measure == i, () -> {
+                if (n == 1 && Double.isNaN(per)) { a.toast("Fuel cost shows after two full tanks, in Car care"); return; }
+                measure = n;
+                refresh();
+            }), p);
+        }
+        tabs.setPadding(0, k(14), 0, k(6));
+        list.addView(tabs);
+        double[] v = new double[8];
+        String[] top = new String[8], under = new String[8];
+        java.text.SimpleDateFormat day = new java.text.SimpleDateFormat("d MMM", Locale.getDefault());
+        for (int i = 0; i < 8; i++) {
+            under[i] = i == 7 ? "Now" : day.format(new java.util.Date(w[i].start));
+            int s = w[i].score();
+            v[i] = measure == 0 ? w[i].m : measure == 1 ? w[i].m / 1000 * per : s < 0 ? Double.NaN : s;
+            top[i] = measure == 0 ? a.farText(w[i].m) : measure == 1 ? money(v[i]) : "" + s;
+        }
+        BarsView bars = new BarsView(a, i -> { week = i; refresh(); });
+        bars.show(v, top, under, measure == 2 ? 100 : 0, week, a.look);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(MATCH, k(250));
+        p.rightMargin = k(12);
+        list.addView(bars, p);
+        TripLog.Week x = w[week];
+        String when = week == 7 ? "This week" : "Week from " + under[week];
+        row(when, x.trips == 0 ? "No trips" : some(x.trips, "trip", "trips") + ", " + a.farText(x.m) + ", " + MainActivity.lasted(x.movingMs) + " moving" + (Double.isNaN(per) ? "" : ", about " + money(x.m / 1000 * per) + " of fuel"), null);
+        if (x.score() >= 0) row("Smoothness " + x.score() + " of 100", hard(x.brakes, x.starts, x.corners), null);
+        TripLog.Trip far = null;
+        for (TripLog.Trip t : l.trips) if (far == null || t.m > far.m) far = t;
+        if (far != null) { final TripLog.Trip f = far; row("Longest trip", a.farText(far.m) + " on " + day.format(new java.util.Date(far.start)), () -> showTrip(f)); }
+        if (!Double.isNaN(per)) row("About the fuel cost", "Every week is counted at your latest price and average use", null);
     }
 
     /** The screen stays in the car, so the place goes onto your phone: a code to scan. */

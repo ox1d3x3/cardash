@@ -113,6 +113,47 @@ public final class TripLogCheck {
         TripLog e = new TripLog(d);
         is("cleared", e.trips.isEmpty() && Double.isNaN(e.lat) && e.fills.size() == 4);
 
+        // ---- hard moments, weeks, routes
+        File d2 = Files.createTempDirectory("trips").toFile();
+        TripLog h = new TripLog(d2);
+        h.keepRoutes = true;
+        long s0 = t + 86_400_000L;
+        t = s0;
+        go(h, 0, 5); go(h, 3, 2);
+        for (float x = 4; x <= 14; x += 1) go(h, x, 1);
+        is("an easy start isn't hard", h.cur.starts == 0);
+        go(h, 14, 300);
+        for (float x = 13; x >= 0; x -= 2) go(h, x, 1);
+        is("calm braking isn't hard", h.cur.brakes == 0);
+        go(h, 0, 20); go(h, 4, 1); go(h, 8, 1); go(h, 12, 1);
+        is("a hard start counts once", h.cur.starts == 1);
+        go(h, 14, 60); go(h, 9, 1); go(h, 4, 1); go(h, 0, 1);
+        is("a hard stop counts once", h.cur.brakes == 1);
+        go(h, 3, 3); go(h, 5, 2); go(h, 7, 2); go(h, 9, 2); go(h, 11, 2);
+        for (int i = 0; i < 9; i++) { t += 1000; la += 1e-4; h.fix(t, la, lo, 11, 5, (355 + i * 10) % 360); }
+        is("a bend at 10 degrees a second is calm", h.cur.corners == 0);
+        for (int i = 0; i < 3; i++) { t += 1000; la += 1e-4; h.fix(t, la, lo, 11, 5, 90 + i * 25); }
+        is("at 25 degrees it isn't", h.cur.corners == 1);
+        t += 1000; h.fix(t, la, lo, 3, 40, 100);
+        is("a vague fix doesn't count", h.cur.brakes == 1);
+        int[] r = h.route(h.cur);
+        near("a point every 25 m", r.length / 2.0, h.cur.m / 28, h.cur.m / 100);
+        TripLog.Trip was = h.cur;
+        go(h, 11, 16);                                               // it is written down every 15 s
+        TripLog h2 = new TripLog(d2);
+        is("counts survive a restart", h2.cur != null && h2.cur.brakes == 1 && h2.cur.starts == 1 && h2.cur.corners == 1);
+        t += 3_600_000; go(h, 0, 2);
+        is("the route stays after the trip", h.cur == null && h.route(was).length >= r.length && h.routes() == 1);
+        is("read back", TripLog.Trip.of(was.line()).line().equals(was.line()) && TripLog.Trip.of("1,2,3,4000,5.0").corners == -1 && TripLog.Trip.of("1,2,3,4000,5.0").line().equals("1,2,3,4000,5.0"));
+        is("score", TripLog.score(10_000, 0) == 100 && TripLog.score(10_000, 2) == 76 && TripLog.score(1000, 0) == -1 && TripLog.score(3000, 9) == 0);
+        TripLog.Week[] w = h.weeks(8, t);
+        is("this week", w.length == 8 && w[7].trips + w[6].trips == 1 && w[7].start - w[6].start >= 6 * 86_400_000L);
+        TripLog.Trip old = TripLog.Trip.of((w[3].start + 5) + "," + (w[3].start + 900_000) + ",800000,9000,20.0");
+        h.trips.add(0, old);
+        w = h.weeks(8, t);
+        is("an old trip counts for distance, not for the score", w[3].m == 9000 && w[3].score() == -1);
+        h.clearTrips();
+        is("deleting trips deletes routes", h.routes() == 0);
         System.out.println(ok + " passed, " + bad + " failed");
         if (bad > 0) System.exit(1);
     }

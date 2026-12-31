@@ -32,8 +32,9 @@ final class TripLog {
         long start, end, movingMs;
         double m;
         float max;                             // m/s
+        int brakes, starts, corners = -1;      // hard ones; corners -1 = from a version that didn't count
         float avg() { return end > start ? (float) (m / ((end - start) / 1000.0)) : 0; }
-        String line() { return String.format(Locale.US, "%d,%d,%d,%.0f,%.1f", start, end, movingMs, m, max); }
+        String line() { return String.format(Locale.US, "%d,%d,%d,%.0f,%.1f", start, end, movingMs, m, max) + (corners < 0 ? "" : "," + brakes + "," + starts + "," + corners); }
         static Trip of(String s) {
             String[] w = s.split(",");
             Trip t = new Trip();
@@ -42,7 +43,25 @@ final class TripLog {
             t.movingMs = Long.parseLong(w[2]);
             t.m = Double.parseDouble(w[3]);
             t.max = Float.parseFloat(w[4]);
+            if (w.length > 7) { t.brakes = Integer.parseInt(w[5]); t.starts = Integer.parseInt(w[6]); t.corners = Integer.parseInt(w[7]); }
             return t;
+        }
+    }
+
+    /** 100 = nothing hard at all. Each hard moment in ten kilometres costs 12, on a shorter trip too; -1 = too short to say. */
+    static int score(double metres, int hard) { return metres < 2000 ? -1 : (int) Math.max(0, Math.round(100 - 12 * hard / Math.max(1, metres / 10_000))); }
+
+    /** What one week added up to. */
+    static final class Week {
+        long start;
+        double m, scoredM;
+        long movingMs;
+        int trips, brakes, starts, corners;
+        int score() { return TripLog.score(scoredM, brakes + starts + corners); }
+        private void add(Trip t) {
+            m += t.m; movingMs += t.movingMs; trips++;
+            if (t.corners < 0) return;
+            scoredM += t.m; brakes += t.brakes; starts += t.starts; corners += t.corners;
         }
     }
 
@@ -115,6 +134,13 @@ final class TripLog {
     double lat = Double.NaN, lon;
     float v;
     private int quick;
+    private float heading = Float.NaN;
+    private long hardAt;
+
+    static final int ROUTES = 100, SPARSE = 25;  // routes kept; metres between two points
+    boolean keepRoutes;
+    private final StringBuilder route = new StringBuilder();     // points not written yet
+    private double routeLat = Double.NaN, routeLon;
     private long savedAt, toldAt;
 
     TripLog(File dir) {
@@ -143,7 +169,10 @@ final class TripLog {
     // ------------------------------------------------------------------ driving
 
     /** One GPS fix: its own time, place, speed in m/s and accuracy in metres. */
-    void fix(long t, double la, double lo, float speed, float acc) {
+    void fix(long t, double la, double lo, float speed, float acc) { fix(t, la, lo, speed, acc, Float.NaN); }
+
+    /** @param to the direction in degrees, NaN if not known */
+    void fix(long t, double la, double lo, float speed, float acc, float to) {
         if (acc > 60 || t <= lastT && lastT - t < 86_400_000L) return;   // too vague, or seen already
         if (speed < 0.6f) speed = 0;
         long dt = t - lastT;
@@ -160,7 +189,7 @@ final class TripLog {
 
         if (cur == null) {
             quick = speed >= 2.5f ? quick + 1 : 0;                       // two in a row: not GPS jitter
-            if (quick >= 2 && steady) { cur = new Trip(); cur.start = lastT; cur.end = t; }
+            if (quick >= 2 && steady) { cur = new Trip(); cur.corners = 0; cur.start = lastT; cur.end = t; newRoute(); }
         }
         if (cur != null && step > 0) {
             cur.m += step;
@@ -168,6 +197,13 @@ final class TripLog {
             cur.movingMs += dt;
             cur.end = t;
             if (steady) cur.max = Math.max(cur.max, Math.min(v, speed)); // one wild reading doesn't count
+        }
+        if (cur != null && steady && dt >= 500 && acc <= 25) hard(t, dt / 1000f, speed, to);
+        heading = speed > 3 ? to : Float.NaN;
+        if (cur != null && keepRoutes && (Double.isNaN(routeLat) || metres(routeLat, routeLon, la, lo) >= SPARSE)) {
+            route.append(Math.round(la * 1e5)).append(',').append(Math.round(lo * 1e5)).append('\n');
+            routeLat = la;
+            routeLon = lo;
         }
         boolean stopped = speed == 0 && v > 0;
         lastT = t;
@@ -180,11 +216,82 @@ final class TripLog {
         if (watcher != null && (t - toldAt >= 5000 || t < toldAt)) { toldAt = t; watcher.tripChanged(); }
     }
 
+    /** Hard braking, pulling away and cornering: about a third of a g, more than a calm driver ever uses. One moment counts once. */
+    private void hard(long t, float s, float speed, float to) {
+        if (cur.corners < 0 || t - hardAt < 4000 && t >= hardAt) return;
+        float a = (speed - v) / s, turn = Float.isNaN(to) || Float.isNaN(heading) ? 0 : Math.abs(((to - heading) % 360 + 540) % 360 - 180);
+        if (a < -3.2f && a > -12 && v - speed > 2.5f) cur.brakes++;
+        else if (a > 2.8f && a < 9 && speed - v > 2.5f) cur.starts++;
+        else if (Math.min(v, speed) > 5 && turn > 10 && turn < 100 && Math.min(v, speed) * Math.toRadians(turn) / s > 4 && Math.min(v, speed) * Math.toRadians(turn) / s < 12) cur.corners++;
+        else return;
+        hardAt = t;
+    }
+
+    // ------------------------------------------------------------------ routes, only if the owner wants them kept
+
+    private File routeFile(long start) { return new File(dir, "route-" + start + ".txt"); }
+
+    private void newRoute() {
+        route.setLength(0);
+        routeLat = Double.NaN;
+    }
+
+    private void writeRoute(Trip t) {
+        if (route.length() == 0) return;
+        append(routeFile(t.start).getName(), route.substring(0, route.length() - 1));
+        route.setLength(0);
+    }
+
+    /** Latitude, longitude, latitude ... in 0.00001 degrees; empty if none was kept. */
+    int[] route(Trip t) {
+        List<String> l = read(routeFile(t.start).getName());
+        if (t == cur) for (String s : route.toString().split("\n")) if (!s.isEmpty()) l.add(s);
+        int[] r = new int[l.size() * 2];
+        int n = 0;
+        for (String s : l) try {
+            int c = s.indexOf(',');
+            int la = Integer.parseInt(s.substring(0, c)), lo = Integer.parseInt(s.substring(c + 1));
+            r[n++] = la;
+            r[n++] = lo;
+        } catch (RuntimeException ignored) { }                    // half a line, from a power cut
+        return java.util.Arrays.copyOf(r, n);
+    }
+
+    private File[] routeFiles() {
+        File[] f = dir.listFiles((d, n) -> n.matches("route-\\d+\\.txt"));
+        if (f == null) return new File[0];
+        java.util.Arrays.sort(f, (x, y) -> Long.compare(Long.parseLong(x.getName().replaceAll("\\D", "")), Long.parseLong(y.getName().replaceAll("\\D", ""))));
+        return f;
+    }
+
+    int routes() { return routeFiles().length; }
+
+    void clearRoutes() { newRoute(); disk.execute(() -> { for (File f : routeFiles()) f.delete(); }); }
+
+    // ------------------------------------------------------------------ weeks
+
+    /** The last so many weeks, oldest first, this one last; the running trip counts. A week starts on the unit's first day. */
+    Week[] weeks(int n, long now) {
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        c.setTimeInMillis(now);
+        c.set(java.util.Calendar.HOUR_OF_DAY, 0); c.set(java.util.Calendar.MINUTE, 0); c.set(java.util.Calendar.SECOND, 0); c.set(java.util.Calendar.MILLISECOND, 0);
+        c.add(java.util.Calendar.DAY_OF_MONTH, -((c.get(java.util.Calendar.DAY_OF_WEEK) - c.getFirstDayOfWeek() + 7) % 7));
+        Week[] w = new Week[n];
+        for (int i = n - 1; i >= 0; i--) { w[i] = new Week(); w[i].start = c.getTimeInMillis(); c.add(java.util.Calendar.DAY_OF_MONTH, -7); }
+        for (int i = trips.size() - 1; i >= 0; i--) into(w, trips.get(i));
+        if (cur != null && cur.m >= MIN_M) into(w, cur);
+        return w;
+    }
+
+    private static void into(Week[] w, Trip t) { for (int i = w.length - 1; i >= 0; i--) if (t.start >= w[i].start) { w[i].add(t); return; } }
+
     private void finish() {
         Trip t = cur;
         cur = null;
         quick = 0;
-        if (t.m < MIN_M) return;
+        if (t.m < MIN_M) { newRoute(); disk.execute(() -> routeFile(t.start).delete()); return; }
+        writeRoute(t);
+        disk.execute(() -> { File[] f = routeFiles(); for (int i = 0; i < f.length - ROUTES; i++) f[i].delete(); });
         trips.add(t);
         if (trips.size() > KEEP) {
             trips.subList(0, trips.size() - KEEP).clear();
@@ -194,6 +301,7 @@ final class TripLog {
 
     private void save(long t) {
         savedAt = t;
+        if (cur != null) writeRoute(cur);
         saveState();
     }
 
@@ -225,7 +333,7 @@ final class TripLog {
 
     private static void add(double[] r, Trip t) { r[0] += t.m; r[1] += t.movingMs; r[2]++; }
 
-    void clearTrips() { trips.clear(); cur = null; quick = 0; writeTrips(); saveState(); }
+    void clearTrips() { trips.clear(); cur = null; quick = 0; clearRoutes(); writeTrips(); saveState(); }
 
     void forgetPlace() { lat = Double.NaN; lon = 0; saveState(); }
 
