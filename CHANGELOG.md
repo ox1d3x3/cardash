@@ -3,7 +3,8 @@
 All notable changes to CarDash. Versions follow `MAJOR.MINOR[.PATCH]`; pre-releases are tagged
 `vX.Y-betaN`. Each `## vX.Y` section below becomes the notes of the matching GitHub release.
 
-## v4.3 — not released yet
+<<<<<<< HEAD
+## v4.3 — 2026-12-31
 
 ### Added
 - **Weather** (off until you turn it on in *Settings → Driving → Weather*): a dashboard card with the
@@ -17,6 +18,9 @@ The forecast comes from [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0). I
 phone's hotspot. CarDash sends your place rounded to about 10 km, and only while weather is on.
 
 ## v4.2 — not released yet
+=======
+## v4.2 — 2026-12-31
+>>>>>>> v4-layout
 
 ### Added
 - **Your own dashboard** (*Settings → Look → Your dashboard*, or hold a card or the speed): choose up to
