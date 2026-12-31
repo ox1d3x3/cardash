@@ -203,4 +203,9 @@ public class SkyView extends FrameLayout implements Pace.Rider {
             c.drawBitmap(clouds, w, y, p);
         }
     }
+
+    @Override public void invalidate() {
+        super.invalidate();
+        if (getParent() instanceof RoadBox) ((RoadBox) getParent()).moved();
+    }
 }

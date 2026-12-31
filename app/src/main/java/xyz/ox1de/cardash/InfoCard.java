@@ -68,7 +68,7 @@ final class InfoCard extends LinearLayout {
     }
 
     void look(Look l, float k) {
-        setBackground(l.card(Math.round(36 * k)));
+        setBackground(((MainActivity) getContext()).card(Math.round(36 * k)));
         setForeground(l.rippleRect(Math.round(36 * k)));
         line.setTextColor(l.text);
         note.setTextColor(l.text2);

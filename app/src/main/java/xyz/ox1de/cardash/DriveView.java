@@ -206,6 +206,12 @@ public class DriveView extends View {
         kick();
     }
 
+
+    @Override public void invalidate() {
+        super.invalidate();
+        if (getParent() instanceof RoadBox) ((RoadBox) getParent()).moved();
+    }
+
     /** Call from onResume/onPause. When inactive no frames are ever scheduled. */
     public void setActive(boolean a) {
         active = a;
