@@ -3,7 +3,7 @@
 All notable changes to CarDash. Versions follow `MAJOR.MINOR[.PATCH]`; pre-releases are tagged
 `vX.Y-betaN`. Each `## vX.Y` section below becomes the notes of the matching GitHub release.
 
-## v4.9 — not released yet
+## v4.9 — 2026-12-31
 
 ### Added
 - **Parking** (*Settings → Driving → Parking*, off until you turn it on): CarDash remembers where you left
