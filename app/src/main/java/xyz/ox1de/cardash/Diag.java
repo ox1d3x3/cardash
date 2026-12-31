@@ -366,13 +366,15 @@ final class Diag {
         d.h.post(() -> d.startFrames(w));
     }
 
-    static void unwatchFrames() {
+    /** The screen that goes may already have been followed by the next one, whose frames still count. */
+    static void unwatchFrames(Window w) {
         Diag d = on;
-        if (d != null) d.h.post(d::stopFrames);
+        if (d != null) d.h.post(() -> { if (d.frameWindow == w) d.stopFrames(); });
     }
 
     void startFrames(Window w) {
-        if (frameL != null) return;
+        if (frameL != null && frameWindow == w) return;
+        stopFrames();
         frameWindow = w;
         frameL = (window, m, dropped) -> {
             long ns = m.getMetric(FrameMetrics.TOTAL_DURATION);

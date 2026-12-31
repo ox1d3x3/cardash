@@ -525,7 +525,7 @@ public class MainActivity extends Activity {
         car.stop();
         tyreFeed.stop();
         if (voice != null) { voice.shutdown(); voice = null; }
-        Diag.unwatchFrames();
+        Diag.unwatchFrames(getWindow());
         Pace.unwatch(getWindow());
         if (receiversOn) {
             try { unregisterReceiver(timeRx); } catch (Exception ignored) { }
@@ -3445,12 +3445,12 @@ public class MainActivity extends Activity {
                 int signs = readSigns(all);
                 ui.post(() -> {
                     boolean was = isLink(seen != null ? seen : from);
-                    if (was) { linkUse(seen != null ? seen : from); if (screen != null) linkScreen = screen; }
+                    if (was) { if (Link.counts(away)) linkUse(seen != null ? seen : from); if (screen != null) linkScreen = screen; }
                     // without Usage access: it came up by itself while the phone is on this unit's Wi-Fi
                     else if (seen == null && from == null && linkApp() != null && (signs & Link.WIFI) != 0)
                         was = away == 0 ? recents().indexOf(linkApp()) == 0 : away > 3000;
                     link.back(was, away >= NEW_SESSION_MS);
-                    if (was) Diag.log("link", "came from " + linkApp() + ", signs " + signs);
+                    if (was) Diag.log("link", "came from " + (seen != null ? seen : from != null ? from : linkApp()) + " after " + away / 1000 + " s, signs " + signs);
                     if (resumed) lookLink();
                 });
             });

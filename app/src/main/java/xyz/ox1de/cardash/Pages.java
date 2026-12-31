@@ -783,7 +783,7 @@ final class Pages {
 
     private void pickMake() {
         new AlertDialog.Builder(a, a.dlg()).setTitle("Make of car")
-                .setItems(MAKE_NAMES, (d, w) -> { a.sp.edit().putString("carMake", MAKE_KEYS[w]).apply(); a.car.stop(); a.car.start(); })
+                .setItems(MAKE_NAMES, (d, w) -> { a.sp.edit().putString("carMake", MAKE_KEYS[w]).apply(); a.car.makeChanged(); })
                 .setNegativeButton("Cancel", null).show();
     }
 

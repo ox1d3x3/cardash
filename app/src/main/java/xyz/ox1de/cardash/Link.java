@@ -47,10 +47,13 @@ final class Link {
 
     /** Apps that put a phone's Android Auto or CarPlay on a head unit, the commonest first. */
     static final String[] APPS = {"com.zjinnova.zlink", "com.suding.speedplay", "cn.manstep.phonemirrorbox", "net.easyconn", "com.carletter.car",
-            "gb.xxy.hr", "headunitrevived", "ca.yyx.hu"};
+            "gb.xxy.hr", "headunitrevived", "ca.yyx.hu", "yellow.android.aasink"};
     private static final String[] WORDS = {"zlink", "z-link", "tlink", "rlink", "r-link", "carplay", "car play", "android auto", "androidauto", "autokit", "speedplay", "easyconn", "headunit", "carbit"};
 
     static final String GEARHEAD = "com.google.android.projection.gearhead";
+
+    /** Was that long enough to have used it? Opening the wrong app and coming straight back says nothing about where the phone is. */
+    static boolean counts(long away) { return away >= 20_000; }
 
     /** 0 = surely not, higher = likelier. */
     static int fits(String pkg, String label) {

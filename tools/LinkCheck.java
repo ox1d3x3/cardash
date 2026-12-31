@@ -55,6 +55,8 @@ public final class LinkCheck {
         is("which for the phone", Link.forPhone(two, false) + " " + Link.forPhone(two, true) + " " + Link.forPhone(new String[]{"ZLINK"}, true), "1 0 0");
         is("labels that don't say", Link.forPhone(new String[]{"RLink", "AutoKit"}, false) + " " + Link.forPhone(new String[]{"RLink", "AutoKit"}, true), "-1 -1");
         is("rlink", Link.fits("com.vendor.rlink", "RLink") > 0 && Link.fits("com.vendor.x", "R-Link") > 0, true);
+        is("a look at the wrong app", Link.counts(9_000) + " " + Link.counts(60_000), "false true");
+        is("aasink and its CarPlay sister", Link.fits("yellow.android.aasink", "AA") > Link.fits("yellow.android.carplay.receiver", "Rlink") && Link.fits("yellow.android.carplay.receiver", "x") > 0, true);
         System.out.println("link: " + ok + " ok, " + bad + " failed");
         if (bad > 0) System.exit(1);
     }

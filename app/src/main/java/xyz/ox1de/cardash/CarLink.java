@@ -124,8 +124,18 @@ final class CarLink {
     }
 
     void usePlug(String address) {
+        Worker w = worker;                   // the same plug, and it's connected: hanging up would only cost time
+        if (source() == OBD && address.equals(sp.getString("obdAddr", "")) && w instanceof ObdWorker && ((ObdWorker) w).talking) { changed(); return; }
         stop();
         sp.edit().putInt("carSrc", OBD).putString("obdAddr", address).remove("obdMake").apply();
+        start();
+    }
+
+    /** Another make was chosen: the doors are looked up again, on the same connection. */
+    void makeChanged() {
+        Worker w = worker;
+        if (w instanceof ObdWorker && ((ObdWorker) w).talking) { ((ObdWorker) w).makeNow = true; w.wake(); return; }
+        stop();
         start();
     }
 
@@ -414,22 +424,35 @@ final class CarLink {
     // ------------------------------------------------------------------ the search
 
     class FindWorker extends Worker {
+        private volatile Elm elm;
+
+        @Override void quit() {
+            super.quit();
+            Elm e = elm;
+            if (e != null) e.close();
+        }
+
+        /** @return true once a plug has answered */
+        private boolean tryPlugs() throws Exception {
+            for (BluetoothDevice d : plugs(true)) {
+                if (quit) return false;
+                tell("Trying the plug \"" + d.getName() + "\"");
+                Elm e = elm = new Elm(d);
+                boolean ok;
+                try { ok = !quit && e.connect() && e.hello(); } finally { e.close(); }
+                if (!ok || quit) continue;
+                sp.edit().putInt("carSrc", OBD).putString("obdAddr", d.getAddress()).remove("obdMake").apply();
+                done("Found a plug");
+                return true;
+            }
+            return false;
+        }
+
         @Override void work() throws Exception {
             boolean bytes = false, opened = false;
             // a paired plug is quick to try; the serial lines take a while each
-            List<BluetoothDevice> plugs = plugs(true);
-            for (BluetoothDevice d : plugs) {
-                if (quit) return;
-                tell("Trying the plug \"" + d.getName() + "\"");
-                Elm e = new Elm(d);
-                if (!e.connect()) { e.close(); continue; }
-                boolean ok = e.hello();
-                e.close();
-                if (!ok) continue;
-                sp.edit().putInt("carSrc", OBD).putString("obdAddr", d.getAddress()).remove("obdMake").apply();
-                done("Found a plug");
-                return;
-            }
+            PLUG.lockInterruptibly();
+            try { if (tryPlugs()) return; } finally { PLUG.unlock(); }
             for (String name : PORTS) {
                 if (quit) return;
                 String path = "/dev/" + name;
@@ -506,6 +529,9 @@ final class CarLink {
 
     // ------------------------------------------------------------------ the OBD-II plug
 
+    /** A plug takes one connection. Whoever comes next waits until the one before has really let go. */
+    static final java.util.concurrent.locks.ReentrantLock PLUG = new java.util.concurrent.locks.ReentrantLock();
+
     static final UUID SPP = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB");
 
     boolean mayUseBluetooth() {
@@ -541,34 +567,43 @@ final class CarLink {
         private static int way;                    // how the last connection was made: tried first next time
         int misses;                                // questions in a row without any end to the answer
 
+        private volatile boolean closed;           // for good: a connection still being made must not come up afterwards
+
         boolean connect() {
             try { BluetoothAdapter.getDefaultAdapter().cancelDiscovery(); } catch (Exception ignored) { }   // a search for devices starves a connection
             int first = way;
-            for (int n = 0; n < 3; n++) {
+            for (int n = 0; n < 3 && !closed; n++) {
                 int i = (first + n) % 3;
                 try {
                     sock = i == 0 ? dev.createRfcommSocketToServiceRecord(SPP) : i == 1 ? dev.createInsecureRfcommSocketToServiceRecord(SPP)
                             : (BluetoothSocket) dev.getClass().getMethod("createRfcommSocket", int.class).invoke(dev, 1);   // plugs that don't list their service
+                    if (closed) break;
                     sock.connect();
+                    if (closed) break;
                     in = sock.getInputStream();
                     out = sock.getOutputStream();
                     way = i;
                     return true;
                 } catch (Exception e) {
-                    Diag.log("car", "plug, way " + i + ": " + e.getMessage());
-                    close();
+                    if (!closed) Diag.log("car", "plug, way " + i + ": " + e.getMessage());
+                    drop();
                 }
             }
+            drop();
             return false;
         }
 
-        void close() {
-            try { if (sock != null) sock.close(); } catch (Exception ignored) { }
+        void close() { closed = true; drop(); }
+
+        private void drop() {
+            BluetoothSocket s = sock;
             sock = null;
+            try { if (s != null) s.close(); } catch (Exception ignored) { }
         }
 
         /** @return the answer without the prompt; whatever had arrived if the time ran out */
         String ask(String cmd, long ms) throws Exception {
+            if (closed) throw new java.io.IOException("hung up");
             while (in.available() > 0) in.read();
             out.write((cmd + "\r").getBytes("US-ASCII"));
             out.flush();
@@ -590,6 +625,7 @@ final class CarLink {
             long end = SystemClock.uptimeMillis() + ms;
             ended = false;
             while (SystemClock.uptimeMillis() < end && b.length() < 20_000) {
+                if (closed) throw new java.io.IOException("hung up");
                 if (in.available() == 0) { Thread.sleep(10); continue; }
                 int c = in.read();
                 if (c < 0) throw new java.io.IOException("plug gone");
@@ -629,7 +665,8 @@ final class CarLink {
     }
 
     class ObdWorker extends Worker {
-        Elm elm;
+        volatile Elm elm;
+        volatile boolean talking, makeNow;
 
         @Override void quit() {
             super.quit();
@@ -638,6 +675,11 @@ final class CarLink {
         }
 
         @Override void work() throws Exception {
+            PLUG.lockInterruptibly();
+            try { hold(); } finally { PLUG.unlock(); }
+        }
+
+        private void hold() throws Exception {
             int fails = 0;
             while (!quit) {
                 BluetoothDevice dev = null;
@@ -650,10 +692,11 @@ final class CarLink {
                     elm = new Elm(dev);
                     long t0 = SystemClock.elapsedRealtime();
                     try {
-                        if (elm.connect() && (elm.hello() || elm.hello())) {
+                        if (!quit && elm.connect() && (elm.hello() || elm.hello())) {
                             Diag.log("car", "plug connected in " + (SystemClock.elapsedRealtime() - t0) + " ms");
                             fails = 0;
                             t0 = SystemClock.elapsedRealtime();
+                            talking = true;
                             talk();
                         } else tell("The plug isn't answering");
                     } catch (Exception e) {
@@ -662,9 +705,11 @@ final class CarLink {
                             tell("Lost the plug, connecting again");
                         }
                     } finally {
+                        talking = false;
                         elm.close();
                     }
                 }
+                if (quit) return;                             // the values may be the next one's already
                 setLive(false);
                 values.clear();
                 report = null;
@@ -682,6 +727,7 @@ final class CarLink {
                 String p0 = waitForCar();
                 if (p0 == null) return;
                 read(p0);
+                if (quit) return;
                 setLive(false);
                 values.clear();
                 changed();
@@ -740,8 +786,10 @@ final class CarLink {
                         }
                     }
                 }
-                if (live && !known && !resting) {             // which car it is can wait until its readings show
+                if (live && (!known || makeNow) && !resting) {             // which car it is can wait until its readings show
                     known = true;
+                    makeNow = false;
+                    heard.clear();
                     String mk = who(can);
                     doors = can && mk != null ? CarCodec.car(mk) : null;
                     if (doors != null) {

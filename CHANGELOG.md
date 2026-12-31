@@ -3,6 +3,16 @@
 All notable changes to CarDash. Versions follow `MAJOR.MINOR[.PATCH]`; pre-releases are tagged
 `vX.Y-betaN`. Each `## vX.Y` section below becomes the notes of the matching GitHub release.
 
+## v4.13 — 2026-12-31
+
+### Fixed
+- **OBD-II plug**: coming back to CarDash several times quickly could start two or three connections at once, and
+  they threw each other off the plug. There is now only ever one, and one that was given up on really ends.
+- Choosing the same plug again, or another make of car, no longer hangs up a plug that is working.
+- **Back to Android Auto**: opening the other phone app by mistake for a few seconds no longer changes which one it
+  goes back to.
+- **Diagnostic log**: it could stop counting drawn frames after the dashboard was restarted, and showed 0.
+
 ## v4.12 — 2026-12-31
 
 ### Fixed
