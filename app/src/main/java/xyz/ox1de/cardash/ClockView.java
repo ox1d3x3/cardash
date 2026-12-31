@@ -19,7 +19,8 @@ import java.util.Calendar;
 import java.util.Locale;
 
 /**
- * Screensaver: your car parked in a bay on the left, a ring clock on the right
+ * Screensaver: your car parked in a bay on the left, and on the right one of the modern faces
+ * ({@link SaverFace}, one redraw a minute) or the ring clock
  * (thin digits inside a 60-tick seconds ring that fills blue to cyan, breathing colon, date,
  * now-playing line, speed while moving). On narrow screens: clock only.
  *
@@ -51,6 +52,8 @@ public class ClockView extends View {
     final int[] ramp = new int[60];
     final float[] cos = new float[60], sin = new float[60];
 
+    final SaverFace face = new SaverFace(this);
+    int style = SaverFace.PARKED;
     boolean running, introPending;
     int lastMinute = -1, lastDay = -1;
     String hh = "", mm = "", ampm = "", date = "", nowPlaying = "", speed = "";
@@ -166,6 +169,25 @@ public class ClockView extends View {
         else { frames.cancel(); postDelayed(redrawR, ms); }
     }
 
+    public void setStyle(int st) {
+        if (st == style) return;
+        style = st;
+        lastDay = -1;
+        lastMinute = -1;
+        if (running) { removeCallbacks(tickR); post(tickR); }
+    }
+
+    /** What the modern faces show beside the time. */
+    public void setFacts(java.util.List<SaverFace.Fact> l) { face.facts = l; if (running && style != SaverFace.RING) invalidate(); }
+
+    public void setTrack(String title, String artist) {
+        face.title = title == null ? "" : title;
+        face.artist = artist == null ? "" : artist;
+        if (running && style != SaverFace.RING) invalidate();
+    }
+
+    public void setArt(Bitmap b, int tint) { face.art = b; face.tint = tint; if (running && style != SaverFace.RING) invalidate(); }
+
     /** Show the media controls (a player session exists) and whether it's playing. */
     public void setMedia(boolean show, boolean playing) {
         if (show == mediaOn && playing == mediaPlaying) return;
@@ -235,14 +257,15 @@ public class ClockView extends View {
             if (!running) return;
             invalidate();
             // next whole second (+5 ms so the clock has definitely rolled over)
-            postDelayed(this, 1005 - (System.currentTimeMillis() % 1000));
+            long unit = style == SaverFace.RING ? 1000 : 60_000;         // only the ring shows seconds
+            postDelayed(this, unit + 5 - (System.currentTimeMillis() % unit));
         }
     }
 
     // ------------------------------------------------------------------ layout
 
     boolean split() {
-        return carStyle >= 0 && getWidth() >= getHeight() * 1.25f;
+        return carStyle >= 0 && style != SaverFace.BIG && getWidth() >= getHeight() * 1.25f;
     }
 
     @Override
@@ -325,7 +348,8 @@ public class ClockView extends View {
         if (day != lastDay || dateFmt == null) {
             lastDay = day;
             dateFmt = new SimpleDateFormat(DateFormat.getBestDateTimePattern(Locale.getDefault(), "EEEEdMMMM"), Locale.getDefault());
-            date = dateFmt.format(c.getTime()).toUpperCase(Locale.getDefault());
+            date = dateFmt.format(c.getTime());
+            if (style == SaverFace.RING) date = date.toUpperCase(Locale.getDefault());
         }
         // slow circular drift, one step per minute, ~1 hour per loop
         drift += 0.105f;
@@ -350,6 +374,7 @@ public class ClockView extends View {
 
         float w = getWidth(), h = getHeight();
         boolean split = split();
+        if (style != SaverFace.RING) { face.draw(cv, style, split); return; }
         if (split) drawCar(cv, h);
 
         float hasSub = nowPlaying.isEmpty() ? 0f : 1f;
@@ -529,7 +554,7 @@ public class ClockView extends View {
         if (!running) return;
         if (intro || catNext == 0) redrawIn(0, now);
         else if (catNext > 0 && catNext < 1000) redrawIn(catNext, now);
-        else { removeCallbacks(redrawR); frames.cancel(); }   // the 1 s tick is enough
+        else { removeCallbacks(redrawR); frames.cancel(); }   // the tick is enough
     }
 
     void glow(Canvas cv, float x, float y, Paint p) {

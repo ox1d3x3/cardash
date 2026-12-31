@@ -3,6 +3,268 @@
 All notable changes to CarDash. Versions follow `MAJOR.MINOR[.PATCH]`; pre-releases are tagged
 `vX.Y-betaN`. Each `## vX.Y` section below becomes the notes of the matching GitHub release.
 
+## v4.17 — 2026-12-31
+
+### Added
+- **A fluid island**: it stretches, swings and settles like liquid, and fits its width to the words. Music bars dance
+  while a song plays, the title rolls over when the track changes, and the music moves aside into a small drop, with
+  the song's progress around it, when something else needs the island.
+- **Swipe the island**: sideways for the next or previous song, down to open, up to fold, hold for the player. Opened,
+  drag the line to move through the song.
+- **Movement** (*Settings → Island*): automatic, everything, calm or still. Light units get calm movement, stronger ones get
+  everything. *Follow the real sound* makes the bars move with what is playing (off by default).
+- **Arrange the home screen** (*Settings → Look → Your dashboard*): cards and apps on the left or right, narrow to wide
+  cards, date and GPS line on or off.
+- **App rail page**: put the apps in order, add and remove them. **All apps** can be sorted A to Z, by most used or by
+  last used, and apps can be hidden.
+
+### Changed
+- **Tapping the car no longer opens the camera.** A small camera button stands at the bottom beside the GPS line. You
+  choose where it is, and what a tap on the car does.
+- **Smoother and lighter**: clouds, stars and music bars move in the road's own frames instead of adding up to ten extra
+  ones a second; big pictures are drawn without needless blending; the car card redraws only when a value changes.
+- The README shows the new look.
+
+## v4.16 — 2026-12-31
+
+### Changed
+- **Crisp on every screen**: CarDash now sizes itself by the screen's real dots, not by the density the unit claims. At
+  1280×720 every part falls on whole dots; at 2K and 4K everything grows together, where the island, the volume number
+  and some icons used to stay small.
+- **The car** is redrawn with clean edges and at a higher resolution. The rear badge stands out more.
+- **Clouds** have a clean outline instead of a blur.
+- App icons, badge pictures and your own wallpaper keep more detail on 2K and 4K screens.
+
+## v4.15 — 2026-12-31
+
+### Fixed
+- **Car data stuck on "Waiting for your car / Off"** (since v4.13). Android can keep two CarDash dashboards: one opened
+  by its icon and one that is the home screen. The hidden one held on to the OBD-II plug, so the one on screen never got
+  it. A new dashboard now closes the earlier one and takes the plug over. This also ends a cause of dropped connections.
+- After an update, and at *First when the car starts*, CarDash comes back as the home screen instead of as a second one.
+
+## v4.14 — 2026-12-31
+
+### Added
+- **First when the car starts** (*Settings → Apps and screen*): some units bring their own home screen to the front
+  some seconds after the ignition comes on. CarDash now notices and comes straight back. Only another home screen is
+  replaced; maps, Android Auto and a reversing camera stay where they are. On once CarDash is the home screen.
+- **Diagnostic log**: notes when a phone or the OBD-II plug connects and drops on Bluetooth, and which kinds of USB
+  devices are plugged in. This shows whether a unit can keep both connected. No names or addresses are written.
+
+### Changed
+- The log no longer contains the dash cam password, your last position, where you parked, or the plug's address.
+
+## v4.13 — 2026-12-31
+
+### Fixed
+- **OBD-II plug**: coming back to CarDash several times quickly could start two or three connections at once, and
+  they threw each other off the plug. There is now only ever one, and one that was given up on really ends.
+- Choosing the same plug again, or another make of car, no longer hangs up a plug that is working.
+- **Back to Android Auto**: opening the other phone app by mistake for a few seconds no longer changes which one it
+  goes back to.
+- **Diagnostic log**: it could stop counting drawn frames after the dashboard was restarted, and showed 0.
+
+## v4.12 — 2026-12-31
+
+### Fixed
+- **Back to Android Auto** could open the CarPlay app on units with a separate app for each. It now prefers the
+  app that was really open. If CarDash can't tell, the first tap asks which one your phone is on and remembers.
+- **OBD-II plug**: it was disconnected each time another app came in front, and again whenever the car didn't
+  answer. It now stays connected, and only reads less often while another app shows. A dropped connection is
+  tried again at once. Readings show first; the make of car, doors and fault codes follow.
+- **Finding the plug** no longer waits for every serial line to be tried first.
+- **Sharper app icons**: they were made from small pictures and stretched. They now come from the largest ones.
+- **Sharper line icons and text**: icon lines fall on whole dots of the screen, and small text is a little bolder.
+
+## v4.11 — 2026-12-31
+
+### Added
+- **Backup and restore** (*Settings → System*): everything you set up in one file, on the unit's storage or a
+  USB stick: settings, dashboards, routines, wheel buttons, badge, wallpaper, trips, fuel and services. Each
+  backup is read back to check it, and a restore can be undone. The dash cam password, saved routes and where
+  you parked are left out. Android's own permissions have to be given again on another unit.
+- **Colour themes** (*Settings → Look → Colours and wallpaper*): deep blue, graphite, ocean, forest, violet and
+  wine, each by day and by night, and all equally readable.
+- **Eight more car paints**, and a mixer for your own.
+- **Wallpapers**: dunes, aurora, contours, a city, or a picture of yours, dimmed just enough to read the speed.
+  They show after a minute parked and the road returns when you move, or stay all the time if you like.
+
+### Changed
+- "Theme" in *Settings → Look* is now called "Light or dark".
+
+## v4.10 — 2026-12-31
+
+### Added
+- **Your driving** (*Settings → Driving → Trips → Your driving*): eight weeks of distance, fuel cost and
+  smoothness as bars. Tap a week to read it.
+- **Smoothness score**, 0 to 100, for each trip, week and the last 30 days, from hard stops, hard starts and
+  quick corners. It is an estimate from GPS and stays on your unit.
+- **Routes** (off until you turn on *Keep my routes*): each trip drawn on a map, over your streets when speed
+  limits are on and the trip is a short one. The last 100 are kept, and you can delete them.
+
+## v4.9 — 2026-12-31
+
+### Added
+- **Parking** (*Settings → Driving → Parking*, off until you turn it on): CarDash remembers where you left
+  the car and since when, also while Android Auto is in front. With speed limits on, a small street map
+  shows the spot without internet. A code brings the place to your phone. Or ask "where did I park?"
+- **Parking timer**: set how long you may stay. A second code puts it in your phone's calendar, since the
+  unit sleeps with the ignition off. It warns you ten minutes before if the unit is on, and shows the time
+  left on the screensaver. Driving off ends it.
+- **Distance lines on the reversing camera** at 0.5, 1, 2 and 3 m, when CarDash shows that camera. Line them
+  up once in *Settings → Cameras*; until then they show no metres. They are a help, not a sensor.
+
+### Fixed
+- "Find a car park" by voice now looks for one.
+
+## v4.8 — 2026-12-31
+
+### Added
+- **Heat guard**: when the unit gets very hot (92 °C, twice in a row), CarDash draws less: fewer frames and
+  no raindrops. At 100 °C the road stands still. All of it comes back by itself once the unit has cooled
+  down. The speed, warnings and camera are never touched. Units that share no temperature work as before.
+
+### Fixed
+- Downloading speed limits or the weather over a slow connection no longer holds up "Back to Android Auto"
+  and the app icons.
+- Speed limits are read straight from storage instead of being kept in memory, up to 4 MB less.
+- Trips, fill-ups and services are saved without holding up the screen, and are safely on the storage
+  before the old file goes, in case the power cuts out at that moment.
+- Closing CarDash while it was still working in the background could crash it.
+- Switching the moving road off while driving slowly no longer flashes the brake lights.
+- Coming back after a whole night no longer searches the whole night's app history.
+
+## v4.7 — 2026-12-31
+
+### Changed
+- **A new screensaver**, in three styles (*Settings → Screensaver → Style*). *Parked*: your car in soft
+  light beside a large clock. *Big clock*: the time fills the screen. *Ring clock*: the one you know.
+- The new styles show what's worth knowing while you wait: an open door or a low tyre, the weather, fuel,
+  and how long you've been parked. The song has its cover and keys, and the light takes its colour.
+- The cat still comes to sleep on the car.
+- The new styles redraw once a minute instead of once a second.
+
+## v4.6 — 2026-12-31
+
+### Added
+- **Back to Android Auto or CarPlay**: while it runs behind the dashboard, the island says so, and one
+  tap goes back to it. Music stays beside it as a round bubble. It goes away when the phone disconnects.
+- CarDash finds the app that carries it on your unit, also when there is one app for Android Auto and
+  another for CarPlay. For apps that start by themselves, allow Usage access there. If it picks the wrong one, or you want it called
+  something else, see *Settings → Island*.
+- Also by voice, "back to Android Auto", and as a steering wheel button.
+
+### Fixed
+- The memory cleaner now also leaves Headunit Reloaded and similar phone link apps alone.
+
+## v4.5 — 2026-12-31
+
+### Added
+- **Steering wheel buttons** (*Settings → Driving → Steering wheel buttons*): press a button, choose what
+  it does. Music, volume, voice control, calls, reading a message, the next dashboard, the dash cam or
+  any app. With *CarDash buttons* on in Accessibility they also work while maps or another app is in front.
+- **Tyre pressure** (off until you turn it on in *Settings → Driving → Tyre pressure*): pressure and
+  temperature of each wheel from add-on sensors, on a dashboard card and its own page. The island warns
+  when a tyre is low, flat, hot or losing air. Shown in psi, bar or kPa.
+- Works with the common USB receivers for Android car units and two kinds of Bluetooth valve cap, found
+  by themselves. A CAN box file can pass on the car's own readings (`tyre_fl`, `tyre_fr`, `tyre_rl`, `tyre_rr`).
+- Ask for it: "check my tyre pressure".
+
+Some units keep the wheel buttons to themselves and don't pass them on to apps. Readings are kept only
+while CarDash is on screen, so check with a gauge now and then.
+
+## v4.4 — 2026-12-31
+
+### Added
+- **Speed limits** (off until you turn it on in *Settings → Driving → Speed limits*): a sign beside your
+  speed with the road's limit. Your speed turns red when you go over, with a beep if you like.
+- Each area of about 200 km is downloaded once and then works without internet. Covered so far:
+  Australia. `tools/limits.py` adds other countries.
+- Ask for it: "what's the speed limit?"
+
+The road signs always count: the limits come from an open map, many side streets have none, and school
+zones and roadworks are not in it. © OpenStreetMap contributors, Overture Maps Foundation (ODbL).
+
+## v4.3 — 2026-12-31
+
+### Added
+- **Weather** (off until you turn it on in *Settings → Driving → Weather*): a dashboard card with the
+  temperature now, today's high and the chance of rain, a heads-up such as "Light rain around 3 PM", and
+  a warning when roads may be icy. The page has the next hours.
+- **Weather on the road**: rain, snow, fog and a grey sky behind your car when that is what it is like
+  outside. On a light unit it starts off, and falls only while you drive.
+- Ask for it: "will it rain today?"
+
+The forecast comes from [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0). It needs internet, such as your
+phone's hotspot. CarDash sends your place rounded to about 10 km, and only while weather is on.
+
+## v4.2 — 2026-12-31
+
+### Added
+- **Your own dashboard** (*Settings → Look → Your dashboard*, or hold a card or the speed): choose up to
+  three cards from music, car, trip and clock, drag them into order, or have no cards and just the road.
+- **Speedometer styles**: just the number, a ring round it, or a bar under it. The ring and bar mark
+  your speed alert.
+- **Saved dashboards**: up to five, such as one for work and one for day trips. Routines can switch
+  between them, and so can your voice ("use the work layout").
+
+## v4.1 — 2026-12-31
+
+This release also brings everything listed under v4.0 below: the new look, the island, car data for any
+car and the Performance page. v4.0 itself was only out as a beta.
+
+### Added
+- **Trips** (off until you turn it on in *Settings → Driving → Trips*): distance, time, average and top
+  speed of every drive, with totals for today, 7 and 30 days. It keeps counting while maps or music is
+  in front. The route is not kept, and nothing leaves the unit.
+- **Where the car stands**: a code to scan with your phone, so you can find your way back to the car.
+- **Car care**: fill-ups give you fuel use and cost per trip; service reminders go by distance, by
+  months, or both. When something is due, the car card says so.
+- The car card shows your trip when no car data is connected.
+- **Car health** (needs an OBD-II plug): the engine light and the car's own fault codes in plain words,
+  with how soon each needs attention. CarDash reads them and never clears them.
+- **Routines**: when you start the car, drive off, park, pass a speed, or it gets dark or light, CarDash
+  can open an app, play or pause music, set the volume, start the screensaver, show the dashboard or
+  say something. Each can be limited to times and days.
+- **Heat and battery warnings** on the island: engine too hot, battery not charging, battery low.
+- **Voice control** (off until you turn it on in *Settings → Driving → Voice control*): tap the
+  microphone on the app rail and say one sentence in English, for music, volume, directions, opening an
+  app, calling a number, or asking about the time, speed, fuel, doors, faults or your trip. It uses the
+  unit's own speech service, so it needs one installed. Nothing listens before you tap.
+
+## v4.0 — 2026-12-31 (beta only)
+
+A new dashboard. Your settings, plate, badge and apps carry over.
+
+### Added
+- **A new look.** The road fills the left side of the screen with no frame around it, with the music
+  and car cards beside it and a slim rail for your apps on the right. New night and day colours, new
+  numerals, bigger controls.
+- **The island**, at the top of the screen. It holds the clock and changes with what matters right
+  now: the song playing, the volume while you turn it, an open door. Tap it to open it for the music
+  buttons or details.
+- **Calls, messages and turns on the island** (off until you turn it on in *Settings → Island*).
+  Answer or decline a call, have a message read aloud, see the next turn. CarDash shows these and
+  forgets them: nothing is stored, logged or sent.
+- **Car data**: doors, boot, fuel, battery, outside temperature and more, as far as your car shares
+  them. *Settings → Car data → Find it for me* looks for a CAN box wired to the head unit, then for a
+  paired OBD-II Bluetooth plug, and works out the box type and the make of the car by itself.
+  - Unknown box? *Teach it a door*: open a door when asked and CarDash finds its signal.
+  - CarDash only listens to a CAN box. It asks an OBD-II plug for standard readings only.
+- **Performance page.** CarDash checks the chip and memory and picks settings the unit can hold.
+  Turning on something heavy for your unit warns you first and tells you what it costs.
+
+### Changed
+- **Settings are full pages** in eight sections instead of one long list.
+- The app rail replaces the bottom dock. Hold an app on it to change it.
+- The scenery follows the light or dark theme; the car's lamps still follow the time of day.
+- The view from behind the car is now the default. If you had picked a view, it stays.
+
+### Good to know
+- Door signals come from public tables and have not been tried on every car. If the wrong side shows,
+  turn on *Swap left and right*.
+
 ## v3.6 — 2026-12-31
 
 Tuned from a week of v3.5 diagnostic logs from the same MT6580 head unit.

@@ -52,6 +52,17 @@ final class PhoneLink {
         return null;
     }
 
+    /** Is this app playing right now? */
+    static boolean sounds(MediaSessionManager msm, ComponentName listener, String pkg) {
+        try {
+            for (MediaController c : msm.getActiveSessions(listener)) {
+                PlaybackState s = c.getPlaybackState();
+                if (s != null && s.getState() == PlaybackState.STATE_PLAYING && pkg.equals(c.getPackageName())) return true;
+            }
+        } catch (Exception ignored) { }
+        return false;
+    }
+
     /** What the Wi-Fi chip says it can do at once (informational: same-channel limits still apply). */
     static String concurrency(WifiManager wm) {
         StringBuilder b = new StringBuilder();

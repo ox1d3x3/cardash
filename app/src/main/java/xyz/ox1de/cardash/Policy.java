@@ -25,7 +25,7 @@ final class Policy {
      */
     static final String[] PKG_KEYS = {
             "link", "carplay", "airplay", "androidauto", "gearhead", "projection", "mirror", "easyconn",
-            "carbit", "autokit", "speedplay", "carlife", "hicar", "bluetooth", "dvr", "camera", "radio",
+            "carbit", "autokit", "speedplay", "carlife", "hicar", "headunit", "carletter", "gb.xxy.hr", "ca.yyx.hu", "bluetooth", "dvr", "camera", "radio",
             "canbus", "mcu", "tpms", "obd", "torque", "inputmethod", "keyboard", "tts", "launcher", "wallpaper"};
 
     /** Same idea for app labels, incl. the Chinese ones these units ship with (互联 = interconnect, 投屏 = screen cast). */

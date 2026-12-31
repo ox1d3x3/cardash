@@ -125,6 +125,9 @@ final class Booster {
                 .putLong("t:" + pkg, System.currentTimeMillis()).apply();
     }
 
+    long opened(String pkg) { return use.getInt("c:" + pkg, 0); }
+    long lastOpened(String pkg) { return use.getLong("t:" + pkg, 0); }
+
     /** Recently in front, or a regular: keep it cached so reopening is instant. */
     boolean warm(String p, long now, int level, boolean manual, Map<String, Long> usage) {
         long t = use.getLong("t:" + p, 0);
@@ -162,6 +165,24 @@ final class Booster {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    /** The screen ("package/class") that was in front before CarDash, looking back a little further than ms. null without Usage access. */
+    String lastInFront(long ms) {
+        if (!usageAccess()) return null;
+        String p = null;
+        try {
+            android.app.usage.UsageStatsManager usm = ctx.getSystemService(android.app.usage.UsageStatsManager.class);
+            long now = System.currentTimeMillis();
+            android.app.usage.UsageEvents l = usm.queryEvents(now - Math.min(ms, 12 * 3600_000L) - 10_000, now + 1000);
+            android.app.usage.UsageEvents.Event e = new android.app.usage.UsageEvents.Event();
+            while (l != null && l.hasNextEvent()) {
+                l.getNextEvent(e);
+                if (e.getEventType() == android.app.usage.UsageEvents.Event.MOVE_TO_FOREGROUND && !ctx.getPackageName().equals(e.getPackageName())
+                        && !"com.android.systemui".equals(e.getPackageName())) p = e.getPackageName() + "/" + e.getClassName();
+            }
+        } catch (Exception ignored) { }
+        return p;
     }
 
     // ------------------------------------------------------------------ memory
@@ -218,7 +239,9 @@ final class Booster {
     }
 
     Set<String> protectedSet(Set<String> dock, String player) {
-        Set<String> p = set("boostNever");
+        Set<String> p = new HashSet<>(set("boostNever"));
+        String link = sp.getString("linkApp", null);          // the owner's Android Auto or CarPlay app
+        if (link != null) p.add(link);
         p.addAll(carApps());
         if (keepDock() && dock != null) p.addAll(dock);
         if (player != null) p.add(player);

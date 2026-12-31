@@ -35,7 +35,15 @@ final class Pace {
     static volatile boolean measuring;
 
     /** Run continuous animations at half rate (every other refresh)? */
-    static boolean half() { return mode == LIGHT || (mode == AUTO && slow); }
+    static boolean half() { return usual() || heat.level > Heat.FINE; }
+
+    /** The same, heat left aside: what was chosen, or measured. */
+    static boolean usual() { return mode == LIGHT || (mode == AUTO && slow); }
+
+    /** Too warm for 30 as well: one refresh in three, 20 fps, until the unit has cooled down. */
+    static boolean third() { return heat.level > Heat.FINE && usual(); }
+
+    static final Heat heat = new Heat();
 
     static String describe() {
         if (mode == SMOOTH) return "60 fps";
@@ -89,7 +97,7 @@ final class Pace {
 
     /** Frame-metrics thread. */
     static void onFrame(FrameMetrics fm) {
-        if (mode != AUTO || locked || !measuring) return;
+        if (mode != AUTO || locked || !measuring || heat.level > Heat.FINE) return;
         long total = fm.getMetric(FrameMetrics.TOTAL_DURATION);
         n++;
         if (total > 20_000_000L) late++;     // missed its refresh at 60 fps
@@ -115,13 +123,19 @@ final class Pace {
 
     // ------------------------------------------------------------------ scheduling
 
+    /** Something small that moves too: while the road moves at half rate it is drawn in the road's frames, not between them. */
+    interface Rider { void onRoadFrame(long now); }
+    static final java.util.ArrayList<Rider> riders = new java.util.ArrayList<>();      // UI thread only
+
+    static boolean leading() { return measuring && half(); }
+
     /**
      * One view's next animation frame: the next refresh at 60 fps, or the one after it at 30.
      * Never more than one pending, so repeated requests can't pile up into extra frames.
      */
     static final class Frames implements Choreographer.FrameCallback {
         final View v;
-        boolean pending;
+        boolean pending, lead;         // lead: the road, whose frames others share
 
         Frames(View v) { this.v = v; }
 
@@ -134,8 +148,8 @@ final class Pace {
             }
             if (pending) return;
             pending = true;
-            // due between the next refresh and the one after it, so it lands on the one after
-            long delay = drawTime + 24 - SystemClock.uptimeMillis();
+            // due between the next refresh and the one after it, so it lands on the one after (or one later still)
+            long delay = drawTime + (third() ? 41 : 24) - SystemClock.uptimeMillis();
             Choreographer.getInstance().postFrameCallbackDelayed(this, Math.max(0, delay));
         }
 
@@ -147,6 +161,7 @@ final class Pace {
 
         @Override public void doFrame(long nanos) {
             pending = false;
+            if (lead && measuring) for (int i = riders.size() - 1; i >= 0; i--) riders.get(i).onRoadFrame(nanos / 1_000_000);
             v.invalidate();    // drawn in this same frame (animation callbacks run before drawing)
         }
     }

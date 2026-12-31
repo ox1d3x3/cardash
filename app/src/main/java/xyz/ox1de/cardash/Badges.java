@@ -16,7 +16,7 @@ import java.io.InputStream;
  */
 final class Badges {
 
-    static final int MAX = 256;
+    static final int MAX = 512;
 
     static File file(Context c) { return new File(c.getFilesDir(), "badge.png"); }
 

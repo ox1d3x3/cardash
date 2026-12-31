@@ -72,7 +72,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 public class MainActivity extends Activity {
@@ -81,8 +83,10 @@ public class MainActivity extends Activity {
     static final int SLOTS = 6;
 
     // index 0 = Auto: white car on the dark theme, black car on the light theme
-    static final String[] CAR_COLOR_NAMES = {"Auto (white at night, black by day)", "White", "Silver", "Grey", "Black", "Red", "Blue", "Teal", "Orange", "Beige"};
-    static final int[] CAR_COLORS = {0, 0xFFF4F5F7, 0xFFC4C8CE, 0xFF70757D, 0xFF2C2F35, 0xFFC2242C, 0xFF2E5BB8, 0xFF1E8C93, 0xFFE0702A, 0xFFCBB896};
+    static final String[] CAR_COLOR_NAMES = {"Auto (white at night, black by day)", "White", "Silver", "Grey", "Black", "Red", "Blue", "Teal", "Orange", "Beige",
+            "Champagne", "Bronze", "Yellow", "Burgundy", "Midnight", "Sky", "Forest", "Purple"};
+    static final int[] CAR_COLORS = {0, 0xFFF4F5F7, 0xFFC4C8CE, 0xFF70757D, 0xFF2C2F35, 0xFFC2242C, 0xFF2E5BB8, 0xFF1E8C93, 0xFFE0702A, 0xFFCBB896,
+            0xFFD9CBA8, 0xFF8A6242, 0xFFE8B923, 0xFF8E2036, 0xFF27437E, 0xFF6FA8D6, 0xFF2C6B4A, 0xFF6E48A3};
     static final String[] CAR_STYLE_NAMES = {"Hatchback", "Sedan"};
     static final String[] THEME_NAMES = {"Auto: light 5 am – 6 pm", "Auto: real sunrise / sunset (GPS)", "Always dark", "Always light"};
     static final int[] ALERTS = {0, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130};
@@ -90,6 +94,8 @@ public class MainActivity extends Activity {
     final Handler ui = new Handler(Looper.getMainLooper());
     /** Background work (app icons, badge import, …) at background priority: never steals CPU from an animation. */
     final ExecutorService bg = lowPriority("cardash-bg");
+    /** The internet, which can take half a minute: apart, so nothing on the screen has to wait for it. */
+    final ExecutorService net = lowPriority("cardash-net");
 
     SharedPreferences sp;
     PackageManager pm;
@@ -102,14 +108,22 @@ public class MainActivity extends Activity {
     TextView speedTv, unitTv, gpsTv, headingTv, clockTv, dateTv;
     TextView appTv, titleTv, artistTv, posTv, durTv, volTxt;
     ImageView artIv, wifiIv;
+    IslandView island;
+    CarLink car;
+    Unit unit;
+    Pages pages;
+    FrameLayout page;
+    View carBox, carCard, statusBox, dateBox;
+    TextView carLine, carNote;
+    LinearLayout carTiles;
     ImageButton playBtn, muteBtn;
     ProgressBar prog;
     SeekBar volBar;
     LinearLayout content, drivePanel, rightCol, dock;
-    FrameLayout drawer;
+    LinearLayout drawer;
     GridView grid;
     DriveView drive;
-    View volCard, settingsBtn, speedBox, mediaCard, prevBtn, nextBtn;
+    View volCard, speedBox, mediaCard, prevBtn, nextBtn;
     Look look;
     Booster booster;
     Updater updater;
@@ -140,7 +154,7 @@ public class MainActivity extends Activity {
     ClockView saver;
     View mainView;
     boolean saverOn, swallowTouch;
-    View camView, camBar, camBtn;
+    View camView, camBar;
     AspectFrame camFrame;
     android.view.SurfaceView camSurface;
     TextView camStatus, camInfo, camFront, camRear, camLive;
@@ -165,10 +179,11 @@ public class MainActivity extends Activity {
     final ExecutorService artEx = lowPriority("art");
 
     static ExecutorService lowPriority(final String name) {
-        return Executors.newSingleThreadExecutor(r -> new Thread(() -> {
+        // work that arrives after the shutdown is dropped: the usual answer, an exception, would close the app
+        return new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, new LinkedBlockingQueue<>(), r -> new Thread(() -> {
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
             r.run();
-        }, name));
+        }, name), new ThreadPoolExecutor.DiscardPolicy());
     }
     long duration;
     boolean needAccess, resumed, locating, draggingVol, receiversOn;
@@ -221,23 +236,13 @@ public class MainActivity extends Activity {
         volBar = findViewById(R.id.vol);
         content = findViewById(R.id.content);
         drivePanel = findViewById(R.id.drivePanel);
-        drivePanel.addOnLayoutChangeListener((v, pl, pt, pr, pb, ol, ot, or, ob) -> {
-            if (pr - pl != panelW || pb - pt != panelH) {
-                panelW = pr - pl;
-                panelH = pb - pt;
-                ui.post(this::sizeDrivePanel);
-                sp.edit().putLong(panelKey(), (long) panelW << 32 | panelH).apply();
-            }
-        });
         rightCol = findViewById(R.id.rightCol);
         dock = findViewById(R.id.dock);
         drawer = findViewById(R.id.drawer);
-        dock.addOnLayoutChangeListener((v, l, t, r, b2, ol, ot, or, ob) -> { if (r - l != or - ol && or - ol > 0) ui.post(this::buildDock); });
         grid = findViewById(R.id.grid);
         drive = findViewById(R.id.car);
         drive.setSky(findViewById(R.id.sky));
         volCard = findViewById(R.id.volCard);
-        settingsBtn = findViewById(R.id.settings);
         speedBox = findViewById(R.id.speedBox);
         mediaCard = findViewById(R.id.media);
         prevBtn = findViewById(R.id.prev);
@@ -246,11 +251,69 @@ public class MainActivity extends Activity {
         saver = findViewById(R.id.saver);
         mainView = findViewById(R.id.main);
         findViewById(R.id.root).setOnApplyWindowInsetsListener((v, in) -> { applyInsets(in); return in; });
-        camBtn = findViewById(R.id.camBtn);
+        carBox = findViewById(R.id.carBox);
+        wallIv = new ImageView(this);
+        wallIv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        wallIv.setAlpha(0f);
+        wallIv.setVisibility(View.GONE);
+        ((ViewGroup) carBox.getParent()).addView(wallIv, 1, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        statusBox = findViewById(R.id.status);
+        dateBox = findViewById(R.id.dateBox);
+        carCard = findViewById(R.id.carCard);
+        carLine = findViewById(R.id.carLine);
+        carNote = findViewById(R.id.carNote);
+        carTiles = findViewById(R.id.carTiles);
+        page = findViewById(R.id.page);
+        island = findViewById(R.id.island);
+        island.getLayoutParams().height = island.heightNeeded();
+        island.host = new IslandHost();
+        island.enabled = sp.getBoolean("island", true);
+        unit = new Unit(this);
+        ViewGroup over = (ViewGroup) island.getParent();
+        over.addView(island.beat = new BeatView(this), over.indexOfChild(island) + 1, new FrameLayout.LayoutParams(1, 1));
+        island.setMotion(islandMotion());
+        camKey = new ImageButton(this);
+        camKey.setImageResource(R.drawable.ic_cam);
+        camKey.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        camKey.setContentDescription("Dash cam");
+        camKey.setOnClickListener(v -> openCam());
+        camKey.setOnLongClickListener(v -> { showCamSettings(); return true; });
+        Anim.press(camKey, 0.88f);
+        ((ViewGroup) statusBox.getParent()).addView(camKey, 1);
+        pages = new Pages(this);
+        // Android keeps a CarDash opened by its icon apart from the one that is the home screen. Two would fight over
+        // the plug, the camera and the sound, so the earlier one goes
+        MainActivity before = live;
+        live = this;
+        if (before != null && before != this) {
+            before.car.stop();
+            if (!before.isFinishing()) { Diag.log("life", "an earlier dashboard was still there: closed"); before.finishAndRemoveTask(); }
+        }
+        car = new CarLink(this, sp, ui, () -> { tyreFeed.fromCar(car.values); renderCar(); watchCar(); });
+        wheelKeys = Keys.load(sp.getString("wheelKeys", null));
         greetBox = findViewById(R.id.greet);
         greetLabel = findViewById(R.id.greetLabel);
         greetName = findViewById(R.id.greetName);
         widgetCard = findViewById(R.id.widgetCard);
+        boards = Board.load(sp.getString("boards", null), sp.getBoolean("carCard", true));
+        tripBox = new InfoCard(this);
+        clockBox = new InfoCard(this);
+        rightCol.addView(tripBox);
+        rightCol.addView(clockBox);
+        sign = new SignView(this);
+        ((FrameLayout) findViewById(R.id.speedSlot)).addView(sign);
+        sign.setOnClickListener(v -> pages.open(Pages.LIMITS));
+        weatherBox = new InfoCard(this);
+        rightCol.addView(weatherBox);
+        tyreBox = new TyreView(this);
+        rightCol.addView(tyreBox);
+        tyreBox.setOnClickListener(v -> pages.open(Pages.TYRES));
+        weatherBox.setOnClickListener(v -> pages.open(Pages.WEATHER));
+        for (View v : new View[]{tripBox, clockBox, weatherBox, tyreBox, carCard}) v.setOnLongClickListener(x -> { pages.open(Pages.BOARD); return true; });
+        tripBox.setOnClickListener(v -> pages.open(Pages.TRIPS));
+        clockBox.setOnClickListener(v -> showSaver(true));
+        speedBox.setOnLongClickListener(v -> { pages.open(Pages.BOARD); return true; });
+        applyOrientation(getResources().getConfiguration());
         refreshTheme(true); // before the first frame, so there is never a wrong-theme flash
         drive.welcome();    // car fades in, lamps flash once
         booster = new Booster(this, sp, ui, listenerCn, new BoostL());
@@ -274,7 +337,7 @@ public class MainActivity extends Activity {
         }
         ramTv.setOnClickListener(v -> manualClean());
         ramTv.setOnLongClickListener(v -> { showOptimizer(); return true; });
-        clockTv.setOnLongClickListener(v -> { showSaver(true); return true; });
+        dateTv.setOnLongClickListener(v -> { showSaver(true); return true; });
         ui.postDelayed(bootClean, 30_000); // after boot, once the head unit's own services have started
         maybeResumeMusic();
         speedTv.setFontFeatureSettings("tnum"); // fixed-width digits: no jitter as speed changes
@@ -285,7 +348,7 @@ public class MainActivity extends Activity {
         });
 
         // touch feedback: everything you can press gives a little (GPU scale, no redraw)
-        for (View v : new View[]{playBtn, prevBtn, nextBtn, muteBtn, settingsBtn, camBtn, ramTv}) if (v != null) Anim.press(v, 0.88f);
+        for (View v : new View[]{playBtn, prevBtn, nextBtn, muteBtn, ramTv}) if (v != null) Anim.press(v, 0.88f);
         mediaCard.setOnTouchListener(new Swipe(artIv, getResources().getDisplayMetrics().density, this::skip)); // swipe = next / previous
         widgetCard.onLongPress = this::showWidgetMenu;
         widgetCard.setClipToOutline(true); // the widget gets the card's rounded corners
@@ -294,6 +357,16 @@ public class MainActivity extends Activity {
         widgetHost = new android.appwidget.AppWidgetHost(getApplicationContext(), WIDGET_HOST_ID);
         restoreWidget();
         Anim.press(speedBox, 0.95f);
+        Anim.press(carCard, 0.97f);
+        Anim.press(tripBox, 0.97f);
+        Anim.press(clockBox, 0.97f);
+        Anim.press(weatherBox, 0.97f);
+        Anim.press(tyreBox, 0.97f);
+        carCard.setOnClickListener(v -> pages.open(cardPage));
+        findViewById(R.id.keyBack).setOnClickListener(v -> navBack());
+        findViewById(R.id.keyRecents).setOnClickListener(v -> showRecents());
+        findViewById(R.id.keyMoon).setOnClickListener(v -> { hideDrawer(); showSaver(true); });
+        findViewById(R.id.keyMore).setOnClickListener(v -> showKeysPanel());
         if (b == null) { // cold start: the dashboard rises in, card by card
             float d = dp(26);
             // the first frames after start-up are the heaviest (layout, first textures): let them pass
@@ -307,13 +380,12 @@ public class MainActivity extends Activity {
         grid.setAdapter(gridAdapter);
         grid.setOnItemClickListener((p, v, pos, id) -> {
             hideDrawer();
-            launch(apps.get(pos).pkg);
+            launch(shownApps.get(pos).pkg);
         });
         grid.setOnItemLongClickListener((p, v, pos, id) -> {
-            openAppInfo(apps.get(pos).pkg);
+            appMenu(shownApps.get(pos));
             return true;
         });
-        drawer.setOnClickListener(v -> hideDrawer());
 
         playBtn.setOnClickListener(v -> playPause());
         findViewById(R.id.prev).setOnClickListener(v -> skip(false));
@@ -321,7 +393,6 @@ public class MainActivity extends Activity {
         View media = findViewById(R.id.media);
         media.setOnClickListener(v -> openPlayer());
         media.setOnLongClickListener(v -> { pickPlayer(); return true; });
-        findViewById(R.id.settings).setOnClickListener(v -> showSettings());
         findViewById(R.id.speedBox).setOnClickListener(v -> toggleUnits());
         wifiIv.setOnClickListener(v -> startSafe(new Intent(Settings.ACTION_WIFI_SETTINGS)));
 
@@ -340,17 +411,13 @@ public class MainActivity extends Activity {
             @Override public void onStopTrackingTouch(SeekBar s) { draggingVol = false; syncVolume(); }
         });
 
-        unitTv.setText(mph() ? "MPH" : "KM/H");
+        unitTv.setText(unitName());
         applyOrientation(getResources().getConfiguration());
-        // Text sizes come from the panel's size, known only after the first layout. Start from last time's
-        // size, so that layout is already right and the car scene isn't built twice.
-        long panel = sp.getLong(panelKey(), 0);
-        if (panel != 0) { panelW = (int) (panel >> 32); panelH = (int) panel; sizeDrivePanel(); }
         registerReceivers();
+        First.hook(this);
         try { cm.registerDefaultNetworkCallback(netCb); } catch (Exception ignored) { }
 
-        buildDock();
-        loadApps(null);
+        loadApps(null);          // applyOrientation above has just built the rail
 
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,
@@ -366,7 +433,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        resumed = true;
+        resumed = inFront = true;
         resumedAt = SystemClock.uptimeMillis();
         Diag.log("life", "onResume");
         if (diagPending) { diagPending = false; setDiag(true); }
@@ -374,6 +441,8 @@ public class MainActivity extends Activity {
         syncVolume();
         applyImmersive();
         syncDriveActive();
+        ui.removeCallbacks(weatherTick);
+        ui.postDelayed(weatherTick, 6000);     // the unit's network needs a moment after waking
         // The rest talks to system services (location, media sessions, memory, camera), which can be
         // slow just after the unit wakes up, when everything else is waking too: it waits until the
         // dashboard has been drawn, so the screen comes back at once instead of after half a second.
@@ -389,6 +458,7 @@ public class MainActivity extends Activity {
     }
 
     long resumedAt;
+    static volatile boolean inFront;                         // for First, which runs beside the activity
 
     /** Runs in the first frame after onResume and queues {@link #resumeWork} behind that frame's drawing. */
     final Choreographer.FrameCallback afterFirstFrame = new AfterFirstFrame();
@@ -404,6 +474,14 @@ public class MainActivity extends Activity {
             startLocation();
             connectMedia();
             updateCamSession(); // Dash cam layout: bring the tile back
+            linkBack();
+            car.start();
+            tyreFeed.start();
+            trips().watcher = MainActivity.this::tripChanged;
+            TripService.sync(MainActivity.this);
+            routineStart();
+            renderCar();
+            MediaListener.attach(noteSink, sp.getBoolean("islandNotes", false));
             updateRam();
             if (Diag.on != null) Diag.log("life", "dashboard back on screen " + (t0 - resumedAt) + " ms after onResume; "
                     + "location, media and memory took " + (SystemClock.uptimeMillis() - t0) + " ms after that");
@@ -430,9 +508,14 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
-        resumed = false;
+        hushVoice();
+        ui.removeCallbacks(linkLook);
+        leftAt = SystemClock.elapsedRealtime();
+        ui.removeCallbacks(weatherTick);
+        resumed = inFront = false;
         Diag.log("life", "onPause (another app or the screen took over)");
         drive.setActive(false);
+        syncIsland();
         hideSaver();
         closeCam(); // leaving home: give the Wi-Fi back
         ui.removeCallbacks(linkCheck);
@@ -448,12 +531,21 @@ public class MainActivity extends Activity {
         // Do nothing while another app (maps, player) is in front: saves CPU + RAM on 2GB units.
         stopLocation();
         disconnectMedia();
+        car.rest();
+        tyreFeed.stop();
+        trips().watcher = null;
+        MediaListener.attach(null, false);
+        hush();
     }
 
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        Diag.unwatchFrames();
+        if (live == this) live = null;
+        car.stop();
+        tyreFeed.stop();
+        if (voice != null) { voice.shutdown(); voice = null; }
+        Diag.unwatchFrames(getWindow());
         Pace.unwatch(getWindow());
         if (receiversOn) {
             try { unregisterReceiver(timeRx); } catch (Exception ignored) { }
@@ -463,6 +555,7 @@ public class MainActivity extends Activity {
         try { cm.unregisterNetworkCallback(netCb); } catch (Exception ignored) { }
         ui.removeCallbacksAndMessages(null);
         bg.shutdownNow();
+        net.shutdownNow();
         artEx.shutdownNow();
         updater.ex.shutdown();
         if (InstallReceiver.active == updater) InstallReceiver.active = null;
@@ -472,6 +565,7 @@ public class MainActivity extends Activity {
     protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
         hideDrawer(); // Home pressed while we're already on top
+        pages.close();
         hideSaver();
         closeCam();
     }
@@ -479,6 +573,7 @@ public class MainActivity extends Activity {
     @Override
     public void onBackPressed() {
         if (camOpen) { closeCam(); return; }
+        if (pages.back()) return;
         if (drawerOpen) hideDrawer();
         // a launcher never finishes on back
     }
@@ -517,20 +612,375 @@ public class MainActivity extends Activity {
             if (ok) startRear(); else if (camOpen && camRearOn) setCamStatus("Camera access was refused, so the rear view can't be shown.");
             return;
         }
+        if (code == REQ_MIC) { if (res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED) setVoiceKey(true); return; }
+        if (code == REQ_BARS) { if (res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED) setFollow(true); return; }
+        if (code == REQ_CAPS) { if (tyreFeed.on() && resumed) { tyreFeed.stop(); tyreFeed.start(); } tyresChanged(); return; }
+        if (code == REQ_BT) { if (res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED) car.find(); return; }
         if (resumed) startLocation();
     }
 
+    static final int REQ_BT = 61, REQ_MIC = 62, REQ_CAPS = 63, REQ_BARS = 64;
+
     // ------------------------------------------------------------------ layout
 
+    /**
+     * Everything is measured against the real screen instead of the dots-per-inch a unit claims, which on head units
+     * is rarely true. One design unit then is one whole dot at 1280x720, two at 2K, three at 4K: no part is sized to
+     * a fraction of a dot, or stays small while the rest grows.
+     */
+    @Override protected void attachBaseContext(Context c) {
+        super.attachBaseContext(c);
+        try {
+            android.util.DisplayMetrics m = new android.util.DisplayMetrics();
+            c.getSystemService(android.view.WindowManager.class).getDefaultDisplay().getRealMetrics(m);
+            Configuration o = new Configuration();
+            o.fontScale = 0;                                  // 0 = as it was
+            o.densityDpi = dpiFor(m.widthPixels, m.heightPixels);
+            applyOverrideConfiguration(o);
+        } catch (RuntimeException e) {
+            Diag.log("ui", "screen size not known in time: " + e);
+        }
+    }
+
+    /** The design is 1280x720. On very small screens the parts you touch and read stay a little larger. */
+    static int dpiFor(int w, int h) { return Math.round(160 * Math.max(0.8f, Math.min(Math.max(w, h) / 1280f, Math.min(w, h) / 720f))); }
+
+    float k = 1f;          // px per design unit (the design is drawn for 1280x720, or 720x1280 upright)
+    boolean port;
+    int dk(float v) { return Math.round(v * k); }
+
+    static void px(TextView t, float size) { if (Math.abs(t.getTextSize() - size) > 0.5f) t.setTextSize(TypedValue.COMPLEX_UNIT_PX, size); }
+
+    static void pad(View v, int l, int t, int r, int b) {
+        if (v.getPaddingLeft() != l || v.getPaddingTop() != t || v.getPaddingRight() != r || v.getPaddingBottom() != b) v.setPadding(l, t, r, b);
+    }
+
     void applyOrientation(Configuration c) {
-        boolean port = c.orientation == Configuration.ORIENTATION_PORTRAIT;
+        android.util.DisplayMetrics m = getResources().getDisplayMetrics();
+        port = c.orientation == Configuration.ORIENTATION_PORTRAIT;
+        k = port ? Math.min(m.widthPixels / 720f, m.heightPixels / 1280f) : Math.min(m.widthPixels / 1280f, m.heightPixels / 720f);
+        sizeDash(m.widthPixels, m.heightPixels);
+        if (gridAdapter != null) buildDock();
+    }
+
+    /**
+     * Places and sizes everything from the screen's real size. All of it is known before the first
+     * layout pass, so the road scene is built once, at its final size.
+     */
+    void sizeDash(int sw, int sh) {
+        boolean dash = dashLayout();
+        Board bd = board();
+        int shown = dash ? 1 : bd.cards.size();
+        boolean road = shown == 0;                 // no cards at all: the road takes their room
+        tight = dash || bd.has(Board.MUSIC) && shown > 2;
+        final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT, WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
+        int cards = dk(dash ? 560 : CARD_WIDE[cardWide()]), rail = dk(92), gap = dk(18), edge = dk(20), top = dk(70);
+
+        FrameLayout.LayoutParams box = (FrameLayout.LayoutParams) carBox.getLayoutParams();
+        boolean left = !port && cardsLeft(), railL = !port && railLeft(), apart = left != railL && !road;   // apart: the rail lies over the road's outer side
+        box.width = port ? MATCH : road ? sw - rail - edge : apart ? sw - cards - edge + dk(28) : sw - cards - gap - rail - edge + dk(28);
+        boolean flip = road ? railL : left;
+        box.gravity = Gravity.TOP | (flip ? Gravity.RIGHT : Gravity.LEFT);
+        drive.setSide(flip, apart ? rail + edge : 0);
+        box.height = port ? Math.round(sh * (road ? 0.86f : 0.45f)) : MATCH;
+        carBox.setLayoutParams(box);
+        drive.setFadeBottom(port);
+        padScene();
+
         content.setOrientation(port ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
-        drivePanel.setLayoutParams(port
-                ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 42f)
-                : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, dashLayout() ? 34f : 38f));
-        rightCol.setLayoutParams(port
-                ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 58f)
-                : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, dashLayout() ? 66f : 62f));
+        View[] order = railL ? left ? new View[]{dock, rightCol, drivePanel} : new View[]{dock, drivePanel, rightCol}
+                : left ? new View[]{rightCol, drivePanel, dock} : new View[]{drivePanel, rightCol, dock};
+        if (content.getChildAt(0) != order[0] || content.getChildAt(1) != order[1]) { content.removeAllViews(); for (View v : order) content.addView(v); }
+        content.setPadding(port || order[0] != drivePanel ? edge : dk(36), dk(14), order[2] == drivePanel ? dk(36) : edge, port ? edge : dk(24));
+        LinearLayout.LayoutParams a = port ? new LinearLayout.LayoutParams(MATCH, 0, 42f) : new LinearLayout.LayoutParams(0, MATCH, 1f);
+        a.topMargin = port ? top : dk(8);
+        a.leftMargin = order[0] == drivePanel ? 0 : dk(30);
+        drivePanel.setLayoutParams(a);
+        LinearLayout.LayoutParams b = port ? new LinearLayout.LayoutParams(MATCH, 0, 58f) : new LinearLayout.LayoutParams(cards, MATCH);
+        b.topMargin = port ? dk(16) : top;
+        b.leftMargin = order[1] == rightCol && order[0] == dock ? gap : 0;
+        rightCol.setLayoutParams(b);
+        vis(rightCol, !road);
+        LinearLayout.LayoutParams d = port ? new LinearLayout.LayoutParams(MATCH, rail) : new LinearLayout.LayoutParams(rail, MATCH);
+        d.topMargin = port ? dk(16) : top;
+        d.leftMargin = port || railL ? 0 : gap;
+        dock.setLayoutParams(d);
+        dock.setOrientation(port ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+
+        FrameLayout.LayoutParams dt = (FrameLayout.LayoutParams) dateBox.getLayoutParams();
+        dt.topMargin = dk(14);
+        dt.rightMargin = dt.leftMargin = edge;
+        dt.gravity = Gravity.TOP | (left ? Gravity.LEFT : Gravity.RIGHT);
+        dt.height = dk(52);
+        dateBox.setLayoutParams(dt);
+        showDate();
+        vis(statusBox, sp.getBoolean("showStatus", true));
+        int ck = dp(46);
+        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(ck, ck);
+        cl.leftMargin = sp.getBoolean("showStatus", true) ? dk(10) : 0;
+        camKey.setLayoutParams(cl);
+        camKey.setPadding(dp(11), dp(11), dp(11), dp(11));
+        vis(camKey, camKeyAt() == 0 || camKeyAt() == 2);
+        padDrawer();
+
+        // fixed widths for text that changes while driving: a new number is a redraw, never a layout pass
+        boolean ring = bd.speed == Board.RING;
+        px(speedTv, dk(ring ? 104 : port ? 128 : 148));
+        speedTv.getLayoutParams().width = (int) Math.ceil(speedTv.getPaint().measureText("888")) + dk(4);
+        speedTv.setGravity(ring ? Gravity.CENTER_HORIZONTAL : Gravity.START);
+        ((LinearLayout) speedBox).setGravity(ring ? Gravity.CENTER : Gravity.START);
+        speedBox.getLayoutParams().width = ring ? dk(232) : bd.speed == Board.BAR ? dk(260) : WRAP;
+        speedBox.getLayoutParams().height = ring ? dk(232) : WRAP;
+        speedBox.setPadding(0, 0, 0, bd.speed == Board.BAR ? dk(30) : 0);
+        vis(headingTv, !ring);
+        FrameLayout.LayoutParams sg = (FrameLayout.LayoutParams) sign.getLayoutParams();       // beside the speed, clear of its widest number
+        sg.width = sg.height = dk(78);
+        sg.leftMargin = left ? 0 : ring ? dk(244) : speedTv.getLayoutParams().width + dk(10);
+        ((FrameLayout.LayoutParams) speedBox.getLayoutParams()).leftMargin = left ? dk(88) : 0;      // cards on the left: the speed goes to the far side, clear of the island
+        ((LinearLayout.LayoutParams) findViewById(R.id.speedSlot).getLayoutParams()).gravity = left ? Gravity.RIGHT : Gravity.LEFT;
+        ((FrameLayout.LayoutParams) greetBox.getLayoutParams()).gravity = Gravity.TOP | (left ? Gravity.RIGHT : Gravity.LEFT);
+        ((LinearLayout) greetBox).setGravity(left ? Gravity.RIGHT : Gravity.LEFT);
+        sg.topMargin = dk(ring ? 140 : 22);
+        sign.setLayoutParams(sg);
+        gauge.style = bd.speed;
+        gauge.thick = dk(10);
+        gauge.invalidateSelf();
+        // the numerals' font leaves tall empty bands above and below the digits: pull them in
+        ((LinearLayout.LayoutParams) speedTv.getLayoutParams()).topMargin = -Math.round(speedTv.getTextSize() * 0.30f);
+        ((LinearLayout.LayoutParams) findViewById(R.id.unitRow).getLayoutParams()).topMargin = -Math.round(speedTv.getTextSize() * 0.31f);
+        px(unitTv, dk(22));
+        px(headingTv, dk(22));
+        px(gpsTv, dk(18));
+        gpsTv.getLayoutParams().width = (int) Math.ceil(gpsTv.getPaint().measureText("GPS within 88 m")) + 2;
+        px(ramTv, dk(18));
+        ramTv.getLayoutParams().width = (int) Math.ceil(ramTv.getPaint().measureText("Memory 100%")) + ramTv.getPaddingLeft() + ramTv.getPaddingRight() + 2;
+        px(dateTv, dk(port ? 18 : 20));
+        px(greetLabel, dk(24));
+        greetNamePx = dk(52);
+        fitGreetName();
+
+        int pd = dk(tight ? 20 : 24);
+        pad(mediaCard, pd, dk(tight ? 14 : 20), pd, dk(tight ? 10 : 14));
+        int art = dk(tight ? 92 : 148);
+        artIv.getLayoutParams().width = artIv.getLayoutParams().height = art;
+        appTv.setVisibility(tight ? View.GONE : View.VISIBLE);
+        findViewById(R.id.mTimes).setVisibility(tight ? View.GONE : View.VISIBLE);
+        px(appTv, dk(17));
+        px(titleTv, dk(tight ? 25 : 28));
+        titleTv.setMaxLines(tight ? 1 : 2);
+        px(artistTv, dk(tight ? 19 : 21));
+        px(posTv, dk(17));
+        px(durTv, dk(17));
+        ((LinearLayout.LayoutParams) prog.getLayoutParams()).topMargin = dk(tight ? 12 : 18);
+        ((LinearLayout.LayoutParams) findViewById(R.id.mKeys).getLayoutParams()).topMargin = dk(tight ? 4 : 8);
+        volCard.getLayoutParams().height = dk(48);
+        muteBtn.getLayoutParams().width = muteBtn.getLayoutParams().height = dk(48);
+        ctlW = -1;
+        sizeMediaButtons();
+
+        pad(carCard, dk(24), dk(8), dk(24), dk(8));
+        tripBox.size(k);
+        clockBox.size(k);
+        weatherBox.size(k);
+        px(clockBox.line, dk(62));
+        clockBox.line.setTypeface(getResources().getFont(R.font.num_light));
+        clockBox.line.setIncludeFontPadding(false);
+        px(clockBox.note, dk(20));
+        placeCards();
+        px(carLine, dk(21));
+        px(carNote, dk(17));
+        buildCarTiles();
+        placeVolume();
+        content.requestLayout();
+    }
+
+    // ---- where things stand: the owner's own arrangement
+
+    static final int[] CARD_WIDE = {348, 398, 460};
+    static final String[] WIDTHS = {"Narrow, more road", "Standard", "Wide, bigger cards"};
+    static final String[] SIDES = {"Cards and apps on the right", "Cards and apps on the left", "Cards on the right, apps on the left", "Cards on the left, apps on the right"};
+    static final String[] CAM_KEYS = {"At the bottom, beside the GPS line", "On the app rail", "Both", "Nowhere"};
+    static final String[] CAR_TAPS = {"Nothing", "Opens the dash cam", "Opens the car's readings", "Turns the car: from behind or from above"};
+    ImageButton camKey;
+
+    private int choice(String key, int def, int n) { return Math.max(0, Math.min(n - 1, sp.getInt(key, def))); }
+    int side() { return choice("side", 0, SIDES.length); }
+    boolean cardsLeft() { return side() == 1 || side() == 3; }
+    boolean railLeft() { return side() == 1 || side() == 2; }
+    int cardWide() { return choice("cardWide", 1, CARD_WIDE.length); }
+    int camKeyAt() { return choice("camKey", 0, CAM_KEYS.length); }
+    /** Whoever had switched the camera on by hand before v4.17 keeps it. */
+    int carTap() { return choice("carTap", sp.getBoolean("camTapCar", false) ? 1 : 0, CAR_TAPS.length); }
+
+    void tapCar() {
+        int t = carTap();
+        if (t == 1) openCam();
+        else if (t == 2) pages.open(cardPage);
+        else if (t == 3) { sp.edit().putInt("carView", carView() == DriveView.REAR ? DriveView.TOP : DriveView.REAR).apply(); applyCar(); }
+    }
+
+    void showDate() { dateBox.setVisibility(drawerOpen ? View.INVISIBLE : sp.getBoolean("showDate", true) ? View.VISIBLE : View.GONE); }
+
+    /** The drawer stops at the rail, which already clears the unit's own bar on that side. */
+    void padDrawer() {
+        boolean l = !port && railLeft();
+        drawer.setPadding(l ? 0 : mainView.getPaddingLeft(), mainView.getPaddingTop(), l ? mainView.getPaddingRight() : 0, 0);
+    }
+
+    /** Picks one of a few and lays the dashboard out again. */
+    void pick(String title, String[] names, int now, String key) {
+        new AlertDialog.Builder(this, dlg()).setTitle(title).setSingleChoiceItems(names, now, (d, w) -> {
+            d.dismiss();
+            sp.edit().putInt(key, w).apply();
+            arranged();
+        }).setNegativeButton("Cancel", null).show();
+    }
+
+    void arranged() { applyLayout(); buildDock(); }
+
+    // ---- all apps: their order, and the ones that needn't be seen
+
+    static final String[] SORTS = {"A to Z", "Most used first", "Last used first"};
+    final List<AppEntry> shownApps = new ArrayList<>();
+    int appSort() { return choice("appSort", 0, SORTS.length); }
+    Set<String> hiddenApps() { return sp.getStringSet("appHide", new HashSet<>()); }
+
+    /** Fills the drawer again. What CarDash counts for this stays on the unit. */
+    void listApps() {
+        Set<String> hide = hiddenApps();
+        shownApps.clear();
+        for (AppEntry e : apps) if (!hide.contains(e.pkg)) shownApps.add(e);
+        int s = appSort();
+        if (s != 0 && booster != null) {
+            final Map<String, Long> at = new HashMap<>();
+            for (AppEntry e : shownApps) at.put(e.pkg, s == 1 ? booster.opened(e.pkg) : booster.lastOpened(e.pkg));
+            Collections.sort(shownApps, (x, y) -> Long.compare(at.get(y.pkg), at.get(x.pkg)));       // stable: the rest stays A to Z
+        }
+        if (gridAdapter != null) gridAdapter.notifyDataSetChanged();
+    }
+
+    void hideApp(String pkg, boolean on) {
+        Set<String> h = new HashSet<>(hiddenApps());
+        if (on) h.add(pkg); else h.remove(pkg);
+        sp.edit().putStringSet("appHide", h).apply();
+        listApps();
+    }
+
+    void appMenu(final AppEntry e) {
+        new AlertDialog.Builder(this, dlg()).setTitle(e.label).setItems(new String[]{"Put it on the app rail", "Hide it here", "App info and uninstall"}, (d, w) -> {
+            if (w == 2) { openAppInfo(e.pkg); return; }
+            if (w == 1) { hideApp(e.pkg, true); toast("Hidden. Show it again in Settings, Apps and screen"); return; }
+            for (int i = 0; i < SLOTS; i++) if (e.pkg.equals(sp.getString("dock" + i, null))) { toast("It is there already"); return; }
+            for (int i = 0; i < SLOTS; i++) {
+                String p = sp.getString("dock" + i, null);
+                if (p == null || !byPkg.containsKey(p)) { sp.edit().putString("dock" + i, e.pkg).apply(); buildDock(); return; }
+            }
+            toast("The app rail is full. Take one off first");
+        }).setNegativeButton("Cancel", null).show();
+    }
+
+    void showHidden() {
+        final List<AppEntry> l = new ArrayList<>();
+        for (AppEntry e : apps) if (hiddenApps().contains(e.pkg)) l.add(e);
+        if (l.isEmpty()) { toast("No app is hidden. Long-press one in All apps to hide it"); return; }
+        new AlertDialog.Builder(this, dlg()).setTitle("Tap an app to show it again").setAdapter(appListAdapter(l, null), (d, w) -> hideApp(l.get(w).pkg, false)).setNegativeButton("Close", null).show();
+    }
+
+    /** Swaps an app on the rail with the next one in that direction. */
+    void moveDock(int slot, int by) {
+        int to = slot + by;
+        while (to >= 0 && to < SLOTS && sp.getString("dock" + to, null) == null) to += by;
+        if (to < 0 || to >= SLOTS) return;
+        String a = sp.getString("dock" + slot, null), b = sp.getString("dock" + to, null);
+        sp.edit().putString("dock" + slot, b).putString("dock" + to, a).apply();
+        buildDock();
+    }
+
+    // ---- the owner's own dashboards: which cards, in which order, and the look of the speed
+
+    List<Board> boards;
+    InfoCard tripBox, clockBox, weatherBox;
+    TyreView tyreBox;
+    boolean tight;                             // the music card has little room: its smaller form
+    final Gauge gauge = new Gauge();
+
+    Board board() { return boards.get(Math.max(0, Math.min(boards.size() - 1, sp.getInt("board", 0)))); }
+
+    /** Is this card on the screen? The dash cam layout has its own arrangement: the camera over the music. */
+    boolean shows(int card) { return dashLayout() ? card == Board.MUSIC : board().has(card); }
+
+    void saveBoards() {
+        sp.edit().putString("boards", Board.text(boards)).apply();
+        applyLayout();
+    }
+
+    /** @return false if there is no dashboard with that name */
+    boolean useBoard(int i) {
+        if (i < 0 || i >= boards.size()) return false;
+        sp.edit().putInt("board", i).apply();
+        Diag.log("ui", "dashboard " + (i + 1) + " of " + boards.size());
+        if (dashLayout()) setLayoutMode(0); else applyLayout();
+        return true;
+    }
+
+    private View cardView(int c) { return c == Board.CAR ? carCard : c == Board.TRIP ? tripBox : c == Board.CLOCK ? clockBox : c == Board.TYRES ? tyreBox : weatherBox; }
+
+    private void placeCards() {
+        List<Integer> want = new ArrayList<>();
+        if (dashLayout()) want.add(Board.MUSIC); else want.addAll(board().cards);
+        boolean music = want.contains(Board.MUSIC);
+        List<View> order = new ArrayList<>();
+        for (int c : want) {
+            if (c != Board.MUSIC) { order.add(cardView(c)); continue; }
+            order.add(mediaCard);
+            order.add(widgetCard);
+            if (volCard.getParent() == rightCol) order.add(volCard);
+        }
+        for (View v : new View[]{mediaCard, widgetCard, carCard, tripBox, clockBox, weatherBox, tyreBox}) if (!order.contains(v)) order.add(v);
+        boolean same = rightCol.getChildCount() == order.size() + 1;
+        for (int i = 0; same && i < order.size(); i++) same = rightCol.getChildAt(i + 1) == order.get(i);     // 0 is the camera
+        if (!same) {
+            while (rightCol.getChildCount() > 1) rightCol.removeViewAt(1);
+            for (View v : order) rightCol.addView(v);
+        }
+        for (int c : new int[]{Board.CAR, Board.TRIP, Board.CLOCK, Board.WEATHER, Board.TYRES}) {
+            View v = cardView(c);
+            LinearLayout.LayoutParams p = (LinearLayout.LayoutParams) v.getLayoutParams();
+            p.width = ViewGroup.LayoutParams.MATCH_PARENT;
+            p.height = music ? dk(162) : 0;            // without music they share the height
+            p.weight = music ? 0 : 1;
+            p.topMargin = want.indexOf(c) > 0 ? dk(16) : 0;
+            v.setLayoutParams(p);
+            vis(v, want.contains(c));
+        }
+        int top = !dashLayout() && want.indexOf(Board.MUSIC) > 0 ? dk(16) : 0;
+        ((LinearLayout.LayoutParams) mediaCard.getLayoutParams()).topMargin = top;
+        ((LinearLayout.LayoutParams) widgetCard.getLayoutParams()).topMargin = top;
+        vis(mediaCard, music && widgetView == null);
+        vis(widgetCard, music && widgetView != null);
+        // beside two more cards the big buttons matter more than the slider: the unit's own knob does the volume
+        if (volCard.getParent() == rightCol) vis(volCard, music); else vis(volCard, dashLayout() || !tight);
+        renderTrip();
+        renderWeather();
+        renderTyres();
+    }
+
+    private void renderTrip() {
+        if (tripBox == null || look == null || !shows(Board.TRIP)) return;
+        if (!tripsOn()) { tripBox.show("Trips are off", "Tap to have CarDash count your drives"); return; }
+        TripLog l = trips();
+        TripLog.Trip t = l.cur != null && l.cur.m >= TripLog.MIN_M ? l.cur : l.trips.isEmpty() ? null : l.trips.get(l.trips.size() - 1);
+        if (t == null) { tripBox.show("No trips yet", "Drive off and it starts counting by itself"); return; }
+        String[] f = tripFigures(t);
+        tripBox.show(t == l.cur ? "This trip" : "Last trip", null, f[0], f[1], "Distance", f[2], f[3], "Time", f[4], f[5], "Average");
+    }
+
+    /** Distance, time and average, each as number and unit. */
+    private String[] tripFigures(TripLog.Trip t) {
+        String[] f = far(t.m);
+        long min = Math.round((t.end - t.start) / 60_000.0);
+        return new String[]{f[0], f[1], min < 60 ? "" + min : min / 60 + ":" + (min % 60 < 10 ? "0" : "") + min % 60, min < 60 ? "min" : "h",
+                "" + Math.round(t.avg() * (mph() ? 2.23694f : 3.6f)), unitName()};
     }
 
     static final String[] BAR_NAMES = {"Show status bar + nav bar", "Hide status bar (more room, swipe down to peek)", "Hide status bar + nav bar"};
@@ -567,7 +1017,9 @@ public class MainActivity extends Activity {
         }
         if (mainView.getPaddingTop() != t || mainView.getPaddingBottom() != b || mainView.getPaddingLeft() != l || mainView.getPaddingRight() != r) {
             mainView.setPadding(l, t, r, b);
-            drawer.setPadding(l, t, r, 0);   // it ends above the dock, which already clears the nav bar
+            padDrawer();
+            page.setPadding(l, t, r, b);
+            island.setTranslationY(t);
         }
     }
 
@@ -661,7 +1113,7 @@ public class MainActivity extends Activity {
                     byPkg.putAll(fresh);
                     final Collator col = Collator.getInstance();
                     Collections.sort(apps, (a, b) -> col.compare(a.label, b.label));
-                    gridAdapter.notifyDataSetChanged();
+                    listApps();
                     buildDock();
                     shareLabels();
                 });
@@ -699,52 +1151,12 @@ public class MainActivity extends Activity {
     class NetCb extends ConnectivityManager.NetworkCallback {
         @Override public void onCapabilitiesChanged(Network n, NetworkCapabilities c) {
             final boolean wifi = c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
-            ui.post(() -> wifiIv.setAlpha(wifi ? 1f : 0.25f));
+            ui.post(() -> wifiIv.setAlpha(wifi ? 1f : 0.3f));
         }
         @Override public void onLost(Network n) {
-            ui.post(() -> wifiIv.setAlpha(0.25f));
+            ui.post(() -> wifiIv.setAlpha(0.3f));
         }
     };
-
-    // ------------------------------------------------------------------ responsive drive panel
-
-    int panelW, panelH;
-
-    /** One remembered panel size per screen size and dashboard layout. */
-    String panelKey() {
-        android.util.DisplayMetrics m = getResources().getDisplayMetrics();
-        return "panel" + m.widthPixels + "x" + m.heightPixels + (dashLayout() ? "d" : "");
-    }
-
-    /**
-     * Speed and clock are sized from the panel's real size (not fixed sp), so they're big on a
-     * 10" 1280x720 unit and still fit side by side on 1024x600 or in the Dash cam layout.
-     * Runs only when the panel size changes.
-     */
-    void sizeDrivePanel() {
-        int w = panelW - drivePanel.getPaddingLeft() - drivePanel.getPaddingRight();
-        int h = panelH - drivePanel.getPaddingTop() - drivePanel.getPaddingBottom();
-        if (w <= 0 || h <= 0) return;
-        float speed = clamp(h * 0.19f, dp(56), dp(132));
-        float clock = clamp(h * 0.135f, dp(40), dp(100));
-        // both must fit on one row with room to spare: measure real glyph widths
-        android.text.TextPaint sp1 = new android.text.TextPaint(speedTv.getPaint()), cp = new android.text.TextPaint(clockTv.getPaint());
-        sp1.setTextSize(speed);
-        cp.setTextSize(clock);
-        float need = sp1.measureText("188") + cp.measureText("88:88") + dp(18);
-        if (need > w) { float k = w / need; speed *= k; clock *= k; }
-        float small = clamp(h * 0.03f, dp(12), dp(18)), chip = clamp(h * 0.024f, dp(11), dp(15));
-        speedTv.setTextSize(TypedValue.COMPLEX_UNIT_PX, speed);
-        clockTv.setTextSize(TypedValue.COMPLEX_UNIT_PX, clock);
-        unitTv.setTextSize(TypedValue.COMPLEX_UNIT_PX, small);
-        headingTv.setTextSize(TypedValue.COMPLEX_UNIT_PX, small);
-        dateTv.setTextSize(TypedValue.COMPLEX_UNIT_PX, small);
-        gpsTv.setTextSize(TypedValue.COMPLEX_UNIT_PX, chip);
-        ramTv.setTextSize(TypedValue.COMPLEX_UNIT_PX, chip);
-        greetLabel.setTextSize(TypedValue.COMPLEX_UNIT_PX, small * 0.92f);
-        greetNamePx = clamp(speed * 0.46f, dp(26), dp(64));
-        if (greetShown) fitGreetName();
-    }
 
     static float clamp(float v, float lo, float hi) { return Math.max(lo, Math.min(hi, v)); }
 
@@ -760,12 +1172,17 @@ public class MainActivity extends Activity {
             dateFmt = new SimpleDateFormat(DateFormat.getBestDateTimePattern(Locale.getDefault(), "EEEEdMMMM"), Locale.getDefault());
         }
         setT(clockTv, clockFmt.format(d));
+        island.setClock(clockTv.getText().toString());
+        parkMinute();
+        if (saverOn) saverFacts();
         setT(dateTv, dateFmt.format(d));
+        clockBox.show(clockTv.getText().toString(), dateTv.getText().toString());
         // Head units often just suspend on ignition off and keep this screen "open". Suspended time counts
         // in elapsedRealtime but not in uptimeMillis, so a jump in the gap means the unit slept: new drive.
         long gap = SystemClock.elapsedRealtime() - SystemClock.uptimeMillis();
         if (sleepGap >= 0 && gap - sleepGap >= NEW_SESSION_MS) queueGreeting(false, 700);
         sleepGap = gap;
+        if (resumed) routineStart();
         if (greetShown && !greetWelcome && !dayGreeting().equals(greetPhrase)) setGreetingText(false, true); // 11:59 -> 12:00
         refreshTheme(false);
         updateCamInfo();
@@ -777,17 +1194,18 @@ public class MainActivity extends Activity {
     class LocL implements LocationListener {
         @Override public void onLocationChanged(Location l) { onFix(l); }
         @Override public void onStatusChanged(String p, int s, Bundle e) { }
-        @Override public void onProviderEnabled(String p) { setT(gpsTv, "GPS · SEARCHING"); }
-        @Override public void onProviderDisabled(String p) { setT(gpsTv, "GPS · OFF"); renderSpeed(-1); }
+        @Override public void onProviderEnabled(String p) { setT(gpsTv, "Looking for GPS"); }
+        @Override public void onProviderDisabled(String p) { setT(gpsTv, "GPS is off"); renderSpeed(-1); }
     };
 
     final Runnable gpsWatch = new GpsWatch();
     class GpsWatch implements Runnable {
         @Override public void run() {
             if (SystemClock.elapsedRealtime() - lastFix > 4000) {
-                if (!"GPS · OFF".contentEquals(gpsTv.getText())) setT(gpsTv, "GPS · SEARCHING");
+                if (!"GPS is off".contentEquals(gpsTv.getText())) setT(gpsTv, "Looking for GPS");
                 renderSpeed(-1);
             }
+            if (!wallKey.isEmpty()) wallCheck();
             ui.postDelayed(this, 3000);
         }
     };
@@ -795,17 +1213,17 @@ public class MainActivity extends Activity {
     void startLocation() {
         if (locating) return;
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            setT(gpsTv, "GPS · NO PERMISSION");
+            setT(gpsTv, "No GPS access");
             return;
         }
         try {
             lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 500, 0f, locL, Looper.getMainLooper());
             locating = true;
-            if (!lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) setT(gpsTv, "GPS · OFF");
-            else setT(gpsTv, "GPS · SEARCHING");
+            if (!lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) setT(gpsTv, "GPS is off");
+            else setT(gpsTv, "Looking for GPS");
             ui.postDelayed(gpsWatch, 3000);
         } catch (Exception e) {
-            setT(gpsTv, "NO GPS");
+            setT(gpsTv, "No GPS");
         }
     }
 
@@ -828,16 +1246,18 @@ public class MainActivity extends Activity {
         lastFix = SystemClock.elapsedRealtime();
         float s = l.hasSpeed() ? l.getSpeed() : 0f;
         if (s < 0.6f) s = 0f; // kill standstill jitter
-        if (s > 1.4f) movedAt = SystemClock.uptimeMillis();   // 5 km/h: creeping along in a queue counts
+        if (s > 1.4f) { movedAt = SystemClock.uptimeMillis(); movedReal = SystemClock.elapsedRealtime(); }   // 5 km/h: creeping along in a queue counts
         renderSpeed(s);
         saverSpeedCheck(s);
         if (greetShown) { // the car moved off: the speed takes the greeting's place (two fixes, so GPS jitter can't do it)
             if (s >= 2f) { if (++greetMoving >= 2 || s >= 4f) hideGreeting(true); }
             else greetMoving = 0;
         }
-        setT(gpsTv, l.hasAccuracy() ? "GPS · ±" + Math.round(l.getAccuracy()) + " M" : "GPS · LOCKED");
-        if (l.hasBearing() && s > 1.5f) setT(headingTv, "\u00B7  " + compass(l.getBearing()));
+        setT(gpsTv, l.hasAccuracy() ? "GPS within " + Math.min(99, Math.round(l.getAccuracy())) + " m" : "GPS found");
+        if (l.hasBearing() && s > 1.5f) setT(headingTv, compass(l.getBearing()));
         rememberPlace(l);
+        weatherMoved(l);
+        limitFeed.fix(l);
     }
 
     void rememberPlace(Location l) {
@@ -850,23 +1270,59 @@ public class MainActivity extends Activity {
 
     void renderSpeed(float ms) {
         lastSpeed = ms;
-        drive.setSpeed(ms);
+        if (wallOn && ms >= 2f) wallCheck();
+        drive.setSpeed(ms > 0 && !roadMoves() ? 0 : ms);
         updateCamInfo();
         if (ms < 0) {
             if (speedAnim != null) speedAnim.cancel();
             shownV = -1;
             setT(speedTv, "--");
+            gauge.value(0);
             speedTv.setTextColor(look.text);
             if (saverOn) saver.setSpeed("");
             return;
         }
         int v = Math.round(ms * (mph() ? 2.23694f : 3.6f));
         showSpeedNumber(v);
-        if (saverOn) saver.setSpeed(v >= 5 ? v + (mph() ? " MPH" : " KM/H") : "");
+        if (saverOn) saver.setSpeed(v >= 5 ? v + " " + unitName() : "");
         int alert = sp.getInt("alert", 0);
-        int col = alert > 0 && v > alert ? look.alert : look.text;
+        int lm = limitHere();
+        boolean over = lm > 0 && v > lm + sp.getInt("limitOver", 3);
+        sign.show(lm, over);
+        if (over && !wasOver && sp.getBoolean("limitBeep", false)) beep();
+        wasOver = over || wasOver && lm > 0 && v > lm;         // one beep each time, not at every wobble
+        int col = alert > 0 && v > alert || over ? look.alert : look.text;
         if (speedTv.getCurrentTextColor() != col) speedTv.setTextColor(col);
+        gauge.color(col == look.alert ? look.alert : look.accent);
+        float lim = lm > 0 ? Math.min(1f, lm / scale()) : alert > 0 ? Math.min(1f, alert / scale()) : -1;
+        if (lim != gauge.limit) { gauge.limit = lim; gauge.invalidateSelf(); }
     }
+
+    SignView sign;
+    final LimitFeed limitFeed = new LimitFeed(this);
+    private boolean wasOver;
+
+    /** The limit of this road in the unit that is shown, 0 = not known. */
+    int limitHere() { return limitFeed.on() ? Limits.in(limitFeed.limits.limit(), limitFeed.limits.mph(), mph()) : 0; }
+
+    void showLimit() {
+        if (look == null || sign == null) return;
+        if (lastSpeed < 0) sign.show(limitHere(), false); else renderSpeed(lastSpeed);
+    }
+
+    private void beep() {
+        bg.execute(() -> {
+            try {
+                android.media.ToneGenerator t = new android.media.ToneGenerator(AudioManager.STREAM_MUSIC, 70);
+                t.startTone(android.media.ToneGenerator.TONE_PROP_BEEP2, 300);
+                SystemClock.sleep(400);
+                t.release();
+            } catch (RuntimeException e) { Diag.log("limits", "beep: " + e); }
+        });
+    }
+
+    /** The end of the ring or bar. */
+    private float scale() { return mph() ? 110f : 180f; }
 
     android.animation.ValueAnimator speedAnim;
     int shownV = -1, fromV, toV;
@@ -881,6 +1337,7 @@ public class MainActivity extends Activity {
             if (speedAnim != null) speedAnim.cancel();
             shownV = v;
             setT(speedTv, Integer.toString(v));
+            gauge.value(v / scale());
             return;
         }
         if (v == toV && speedAnim != null && speedAnim.isRunning()) return;
@@ -890,7 +1347,7 @@ public class MainActivity extends Activity {
             speedAnim.setInterpolator(new android.view.animation.DecelerateInterpolator(1.4f));
             speedAnim.addUpdateListener(a -> {
                 int cur = Math.round(fromV + (toV - fromV) * a.getAnimatedFraction());
-                if (cur != shownV) { shownV = cur; setT(speedTv, Integer.toString(cur)); }
+                if (cur != shownV) { shownV = cur; setT(speedTv, Integer.toString(cur)); gauge.value(cur / scale()); }
             });
         }
         speedAnim.cancel();
@@ -905,12 +1362,41 @@ public class MainActivity extends Activity {
         return d[Math.round((((b % 360) + 360) % 360) / 45f) % 8];
     }
 
+    String unitName() { return mph() ? "mph" : "km/h"; }
+
+    /** Off = a still picture of the car: nothing is redrawn while driving. */
+    boolean roadMoves() { return sp.getBoolean("roadMove", true) && Pace.heat.level < Heat.HOT; }
+
+    /** The road starts or stops without the car doing so: forget the last speeds, or it looks like hard braking. */
+    void roadChanged() {
+        drive.setSpeed(-1);
+        renderSpeed(lastSpeed);
+    }
+
+    /** Twice a minute: draws less while the unit is very hot, and as usual again once it has cooled down. */
+    private void feelHeat() {
+        bg.execute(() -> {
+            final float t = Unit.temperature(this);
+            ui.post(() -> {
+                int was = Pace.heat.level;
+                if (!resumed || !Pace.heat.look(t)) return;
+                int now = Pace.heat.level;
+                island.setMotion(islandMotion());
+                Diag.log("perf", "heat " + Math.round(t) + " \u00b0C: " + (now == Heat.FINE ? "as usual again" : now == Heat.WARM ? "drawing less" : "the road stands still"));
+                if (now == Heat.HOT) toast("This unit is very hot, so the road stands still until it cools down");
+                if (was == Heat.HOT || now == Heat.HOT) roadChanged();
+                renderWeather();
+            });
+        });
+    }
+
     boolean mph() { return sp.getBoolean("mph", false); }
 
     void toggleUnits() {
         sp.edit().putBoolean("mph", !mph()).apply();
-        unitTv.setText(mph() ? "MPH" : "KM/H");
+        unitTv.setText(unitName());
         renderSpeed(lastSpeed);
+        renderCar();
     }
 
     // ------------------------------------------------------------------ media
@@ -1005,7 +1491,8 @@ public class MainActivity extends Activity {
     }
 
     void renderMeta() {
-        if (saverOn) saver.setNowPlaying(nowPlayingLine());   // the screensaver follows the track in every mode
+        if (saverOn) saverTrack();   // the screensaver follows the track in every mode
+        feedIsland();
         if (widgetView != null) return; // the app's widget is showing the track: nothing to draw here
         if (needAccess) { loadArt(null, false); return; }
         MediaMetadata m = ctl == null ? null : ctl.getMetadata();
@@ -1037,6 +1524,13 @@ public class MainActivity extends Activity {
             lastSkipBack = false;
         }
         duration = m.getLong(MediaMetadata.METADATA_KEY_DURATION);
+    }
+
+    void feedIsland() {
+        MediaMetadata m = ctl == null || needAccess ? null : ctl.getMetadata();
+        if (m == null) { island.setMusic(false, "", ""); return; }
+        island.setMusic(isPlaying(ctl), first(m, MediaMetadata.METADATA_KEY_TITLE, MediaMetadata.METADATA_KEY_DISPLAY_TITLE),
+                first(m, MediaMetadata.METADATA_KEY_ARTIST, MediaMetadata.METADATA_KEY_ALBUM_ARTIST, MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE));
     }
 
     static String first(MediaMetadata m, String... keys) {
@@ -1142,10 +1636,11 @@ public class MainActivity extends Activity {
     /** Media card picks up a soft wash of the album colour; the progress line takes the colour too. */
     void applyMediaTint() {
         if (look == null || mediaCard == null) return;
-        int one = Math.max(1, dp(1));
         if (artTint == 0) {
-            mediaCard.setBackground(look.card(dp(20), one));
-            prog.setProgressTintList(look.csl(look.text));
+            mediaCard.setBackground(look.card(dk(36)));
+            prog.setProgressTintList(look.csl(look.accent));
+            island.setArt(artBmp, 0);
+            saver.setArt(artBmp, 0);
             return;
         }
         float[] hsv = new float[3];
@@ -1153,13 +1648,16 @@ public class MainActivity extends Activity {
         int wash = blend(look.card, artTint, look.light ? 0.16f : 0.24f);
         android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.TL_BR, new int[]{wash, look.card, look.card});
-        g.setCornerRadius(dp(20));
-        g.setStroke(one, look.line);
+        g.setCornerRadius(dk(36));
         mediaCard.setBackground(g);
         // readable accent: deep on the light theme, bright on the dark one
         float[] a = {hsv[0], Math.max(hsv[1], 0.45f), look.light ? Math.min(hsv[2], 0.55f) : Math.max(hsv[2], 0.85f)};
         if (!look.light) a[1] = Math.min(a[1], 0.65f);
         prog.setProgressTintList(look.csl(android.graphics.Color.HSVToColor(a)));
+        a[1] = Math.min(Math.max(hsv[1], 0.35f), 0.6f);   // the island is always dark: a light tone of the same colour
+        a[2] = 1f;
+        island.setArt(artBmp, android.graphics.Color.HSVToColor(a));
+        saver.setArt(artBmp, android.graphics.Color.HSVToColor(a));
     }
 
     static int blend(int a, int b, float t) {
@@ -1172,6 +1670,8 @@ public class MainActivity extends Activity {
     void renderState() {
         boolean p = ctl != null && isPlaying(ctl);
         if (saver != null) saver.setMedia(ctl != null && !needAccess, p);
+        feedIsland();
+        syncIsland();
         if (widgetView != null) { ui.removeCallbacks(ticker); return; }
         if (p != lastPlaying) Diag.log("media", p ? "playing" : "paused / stopped");
         if (p != lastPlaying || !iconsInit) {
@@ -1197,6 +1697,7 @@ public class MainActivity extends Activity {
         PlaybackState s = ctl == null ? null : ctl.getPlaybackState();
         if (s == null || duration <= 0) {
             prog.setProgress(0);
+            island.setProgress(0);
             setT(posTv, "");
             setT(durTv, duration > 0 ? fmt(duration) : "");
             return 1000;
@@ -1209,6 +1710,7 @@ public class MainActivity extends Activity {
         int pv = (int) (pos * 1000 / duration);
         prog.setProgress(pv, Math.abs(pv - prog.getProgress()) > 25); // glide on seeks / new track, step otherwise
         setT(posTv, fmt(pos));
+        island.setProgress(pos / (float) duration);
         setT(durTv, fmt(duration));
         float speed = Math.max(0.25f, Math.abs(s.getPlaybackSpeed()));
         return Math.max(50, (long) ((1000 - pos % 1000) / speed) + 20);
@@ -1335,9 +1837,13 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ volume
 
+    int volSeen = -1;
+
     void syncVolume() {
         int v = am.getStreamVolume(AudioManager.STREAM_MUSIC);
         boolean muted = am.isStreamMute(AudioManager.STREAM_MUSIC);
+        if (volSeen >= 0 && v != volSeen && !draggingVol && resumed && !saverOn) island.showVolume(v, volBar.getMax());   // steering wheel, knob
+        volSeen = v;
         if (!draggingVol && v != volBar.getProgress()) volBar.setProgress(v, iconsInit && resumed);
         setT(volTxt, muted ? "" : String.valueOf(v));
         boolean off = muted || v == 0;
@@ -1387,6 +1893,7 @@ public class MainActivity extends Activity {
                 AppEntry e = done.get(pkg);
                 out.add(e != null ? e : entry(ri));
             }
+            final String mp = resolvePkg(new Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q="))), ph = resolvePkg(new Intent(Intent.ACTION_DIAL));
             final Collator col = Collator.getInstance();
             Collections.sort(out, (a, b) -> col.compare(a.label, b.label));
             ui.post(() -> {
@@ -1394,11 +1901,14 @@ public class MainActivity extends Activity {
                 apps.addAll(out);
                 byPkg.clear();
                 for (AppEntry e : out) byPkg.put(e.pkg, e);
+                mapsPkg = mp;
+                phonePkg = ph;
                 appsLoaded = true;
                 appsLoading = false;
-                gridAdapter.notifyDataSetChanged();
+                listApps();
                 buildDock();
                 shareLabels();
+                linkApps = null;
                 if (!needAccess && ctl == null) setT(appTv, playerLabel());
                 List<Runnable> run = new ArrayList<>(afterLoad);
                 afterLoad.clear();
@@ -1413,7 +1923,7 @@ public class MainActivity extends Activity {
         e.pkg = ri.activityInfo.packageName;
         e.label = String.valueOf(ri.loadLabel(pm));
         e.sys = (ri.activityInfo.applicationInfo.flags & android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0;
-        try { e.icon = toBitmap(ri.loadIcon(pm)); } catch (Exception ignored) { }
+        try { e.icon = toBitmap(sharpIcon(ri)); } catch (Exception ignored) { }
         return e;
     }
 
@@ -1426,17 +1936,36 @@ public class MainActivity extends Activity {
         booster.invalidateCarApps();
     }
 
+    /**
+     * The app's icon from its largest pictures. On a screen with few dots Android hands out a small one, about 51 px here,
+     * and stretching that to the size CarDash draws made every app icon soft.
+     */
+    Drawable sharpIcon(ResolveInfo ri) {
+        try {
+            int id = ri.getIconResource();
+            if (id != 0) {
+                Drawable d = pm.getResourcesForApplication(ri.activityInfo.applicationInfo).getDrawableForDensity(id, iconPx > 72 ? android.util.DisplayMetrics.DENSITY_XXXHIGH : android.util.DisplayMetrics.DENSITY_XXHIGH, null);
+                if (d != null) return d;
+            }
+        } catch (Exception | OutOfMemoryError ignored) { }
+        return ri.loadIcon(pm);
+    }
+
+    /** Drawn four times as large and brought down in clean halves: finer edges than one jump to the small size. */
     Bitmap toBitmap(Drawable d) {
-        Bitmap b = Bitmap.createBitmap(iconPx, iconPx, Bitmap.Config.ARGB_8888);
-        Canvas c = new Canvas(b);
-        d.setBounds(0, 0, iconPx, iconPx);
-        d.draw(c);
-        return b;
+        int big = iconPx * 4;
+        Bitmap b = Bitmap.createBitmap(big, big, Bitmap.Config.ARGB_8888);
+        d.setBounds(0, 0, big, big);
+        d.draw(new Canvas(b));
+        Bitmap s = CarArt.scaleHQ(b, iconPx, iconPx);
+        if (s != b) b.recycle();
+        return s;
     }
 
     /** The road scene animates only while it can actually be seen. */
     void syncDriveActive() {
-        drive.setActive(resumed && !saverOn && !drawerOpen && !camOpen);
+        drive.setActive(resumed && !wallOn && !saverOn && !drawerOpen && !camOpen && !pages.isOpen());
+        syncIsland();
     }
 
     boolean installed(String pkg) {
@@ -1459,6 +1988,7 @@ public class MainActivity extends Activity {
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
         booster.noteLaunch(pkg);
         noteRecent(pkg);
+        launched = pkg;
         startSafe(i);
     }
 
@@ -1669,12 +2199,17 @@ public class MainActivity extends Activity {
     void showDrawer() {
         Diag.log("ui", "all apps open");
         if (!appsLoaded) loadApps(null);
-        // the drawer stops above the dock: the dock (Back, Recent apps, close) stays on screen
+        // the drawer leaves the rail on screen: its apps key closes it again
         FrameLayout.LayoutParams dl = (FrameLayout.LayoutParams) drawer.getLayoutParams();
-        int below = dock.getHeight() + mainView.getPaddingBottom();
-        if (dl.bottomMargin != below) { dl.bottomMargin = below; drawer.setLayoutParams(dl); }
+        int beside = port ? 0 : dock.getWidth() + dk(20) + (railLeft() ? mainView.getPaddingLeft() : mainView.getPaddingRight());
+        int left = railLeft() ? beside : 0, right = beside - left;
+        if (appSort() != 0) listApps();
+        int below = port ? dock.getHeight() + dk(20) + mainView.getPaddingBottom() : 0;
+        if (dl.bottomMargin != below || dl.rightMargin != right || dl.leftMargin != left) { dl.bottomMargin = below; dl.leftMargin = left; dl.rightMargin = right; drawer.setLayoutParams(dl); }
         drawerOpen = true;
+        showDate();                              // hidden: the drawer's own keys sit there
         dockForDrawer(true);
+        blurBehind(true);
         drawer.animate().cancel();
         drawer.setAlpha(0f);
         drawer.setScaleX(1.02f);
@@ -1690,7 +2225,9 @@ public class MainActivity extends Activity {
     void hideDrawer() {
         if (!drawerOpen) return;
         drawerOpen = false;
+        showDate();
         dockForDrawer(false);
+        blurBehind(false);
         drawer.animate().cancel();
         syncDriveActive();
         if (resumed) {
@@ -1705,8 +2242,8 @@ public class MainActivity extends Activity {
     }
 
     class AppAdapter extends BaseAdapter {
-        @Override public int getCount() { return apps.size(); }
-        @Override public Object getItem(int p) { return apps.get(p); }
+        @Override public int getCount() { return shownApps.size(); }
+        @Override public Object getItem(int p) { return shownApps.get(p); }
         @Override public long getItemId(int p) { return p; }
 
         @Override public View getView(int p, View v, ViewGroup parent) {
@@ -1719,7 +2256,8 @@ public class MainActivity extends Activity {
                 ImageView iv = new ImageView(MainActivity.this);
                 l.addView(iv, new LinearLayout.LayoutParams(dp(52), dp(52)));
                 TextView tv = new TextView(MainActivity.this);
-                tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+                tv.setTypeface(getResources().getFont(R.font.ui));
                 tv.setSingleLine(true);
                 tv.setEllipsize(TextUtils.TruncateAt.END);
                 tv.setGravity(Gravity.CENTER);
@@ -1729,12 +2267,12 @@ public class MainActivity extends Activity {
                 l.addView(tv, lp);
                 v = l;
             }
-            AppEntry e = apps.get(p);
+            AppEntry e = shownApps.get(p);
             LinearLayout l = (LinearLayout) v;
             if (l.getTag() != look) { // recycled view from the other theme
                 l.setTag(look);
-                l.setBackground(look.rippleRect(dp(16)));
-                ((TextView) l.getChildAt(1)).setTextColor(look.text2);
+                l.setBackground(look.rippleRect(dp(24)));
+                ((TextView) l.getChildAt(1)).setTextColor(look.text);
             }
             ((ImageView) l.getChildAt(0)).setImageBitmap(e.icon);
             ((TextView) l.getChildAt(1)).setText(e.label);
@@ -1773,91 +2311,93 @@ public class MainActivity extends Activity {
         }
     }
 
-    int dockBtn;   // button size for the current dock width
-    View keyBack, keyRecents;
+    int dockBtn;   // button size on the rail
     ImageButton allBtn;
 
-    /** All apps open: Back + Recent apps fade in on the dock and the apps key becomes a close key. */
+    /** All apps open: the apps key becomes a close key. */
     void dockForDrawer(boolean open) {
-        if (allBtn != null) allBtn.setImageResource(open ? R.drawable.ic_close : R.drawable.ic_apps);
-        for (View k : new View[]{keyBack, keyRecents}) {
-            if (k == null) continue;
-            k.animate().cancel();
-            if (open) {
-                k.setVisibility(View.VISIBLE);
-                k.setAlpha(0f);
-                // small keys: fading them directly is cheaper than building a layer for them
-                k.animate().alpha(1f).setStartDelay(60).setDuration(180).setInterpolator(Anim.OUT).start();
-            } else {
-                k.animate().alpha(0f).setStartDelay(0).setDuration(120)
-                        .withEndAction(() -> { if (!drawerOpen) k.setVisibility(View.INVISIBLE); }).start();
-            }
-        }
+        if (allBtn == null) return;
+        allBtn.setImageResource(open ? R.drawable.ic_close : R.drawable.ic_grid);
+        allBtn.setContentDescription(open ? "Close all apps" : "All apps");
     }
 
+    /** Your apps, then the dash cam, all apps and settings. Empty slots don't take room: long-press "all apps" to add one. */
     void buildDock() {
         ensureDockDefaults();
         dock.removeAllViews();
-        // 6 apps + all apps, Back + Recents on the left, screensaver + shortcuts on the right: shrink a
-        // little if the dock is too narrow for all of them at full size
-        int avail = (dock.getWidth() > 0 ? dock.getWidth() : getResources().getDisplayMetrics().widthPixels)
-                - dock.getPaddingLeft() - dock.getPaddingRight() - dp(24);
-        dockBtn = Math.max(dp(44), Math.min(dp(66), avail / (SLOTS + 5) - dp(14)));
-        // Back + Recent apps: shown only while All apps is open (the dock stays visible under it);
-        // on the dashboard they keep their space but are hidden, so nothing shifts when they appear
-        keyBack = sysKey(R.drawable.ic_nav_back, "Back", v -> navBack(), v -> { showKeysPanel(); return true; });
-        keyRecents = sysKey(R.drawable.ic_nav_recents, "Recent apps", v -> showRecents(), null);
-        for (View k : new View[]{keyBack, keyRecents}) {
-            k.setVisibility(drawerOpen ? View.VISIBLE : View.INVISIBLE);
-            dock.addView(k);
-        }
-        dock.addView(dockGap());
+        List<View> keys = new ArrayList<>();
+        Set<Integer> drawn = new HashSet<>();     // each line icon once: a second maps app keeps its own icon
         for (int i = 0; i < SLOTS; i++) {
             final int slot = i;
             final String pkg = sp.getString("dock" + i, null);
+            if (pkg == null || (appsLoaded && !byPkg.containsKey(pkg))) continue;
             ImageButton b = dockButton();
-            AppEntry e = pkg == null ? null : byPkg.get(pkg);
-            if (e != null && e.icon != null) {
-                b.setImageBitmap(e.icon);
-                b.setContentDescription(e.label);
-            } else if (pkg == null || appsLoaded) {
-                b.setImageResource(R.drawable.ic_add);
-                b.setPadding(dp(21), dp(21), dp(21), dp(21));
-            }
-            b.setOnClickListener(v -> {
-                if (pkg == null || (appsLoaded && !byPkg.containsKey(pkg))) pickDock(slot);
-                else { if (drawerOpen) hideDrawer(); launch(pkg); }
-            });
+            AppEntry e = byPkg.get(pkg);
+            int line = lineIcon(pkg);
+            if (line != 0 && drawn.add(line)) { b.setImageResource(line); b.setImageTintList(look.csl(look.text)); b.setTag("line"); }
+            else if (e != null && e.icon != null) b.setImageBitmap(e.icon);
+            b.setContentDescription(e == null ? "App" : e.label);
+            b.setOnClickListener(v -> { if (drawerOpen) hideDrawer(); launch(pkg); });
             b.setOnLongClickListener(v -> { pickDock(slot); return true; });
-            dock.addView(b);
+            keys.add(b);
         }
-        ImageButton all = dockButton();
-        all.setImageResource(drawerOpen ? R.drawable.ic_close : R.drawable.ic_apps);
-        all.setColorFilter(look.text2);
-        all.setPadding(dp(19), dp(19), dp(19), dp(19));
-        all.setContentDescription("All apps");
-        all.setOnClickListener(v -> { if (drawerOpen) hideDrawer(); else showDrawer(); });
-        allBtn = all;
-        dock.addView(all);
-        dock.addView(dockGap());
-        dock.addView(sysKey(R.drawable.ic_moon, "Screensaver now", v -> { if (drawerOpen) hideDrawer(); showSaver(true); }, null));
-        dock.addView(sysKey(R.drawable.ic_more, "Shortcuts: notifications, quick settings, screenshot…", v -> showKeysPanel(), null));
+        if (sp.getBoolean("voiceKey", false)) keys.add(sysKey(R.drawable.ic_mic, "Voice control", v -> { if (drawerOpen) hideDrawer(); talk(); }, null));
+        if (camKeyAt() == 1 || camKeyAt() == 2) keys.add(sysKey(R.drawable.ic_cam, "Dash cam", v -> { if (drawerOpen) hideDrawer(); openCam(); }, v -> { showCamSettings(); return true; }));
+        allBtn = sysKey(R.drawable.ic_grid, "All apps", v -> { if (drawerOpen) hideDrawer(); else showDrawer(); }, v -> { addDockApp(); return true; });
+        dockForDrawer(drawerOpen);
+        keys.add(allBtn);
+        keys.add(sysKey(R.drawable.ic_sliders, "Settings", v -> { if (drawerOpen) hideDrawer(); showSettings(); }, null));
+
+        int ends = dk(20);
+        if (port) dock.setPadding(ends, 0, ends, 0); else dock.setPadding(0, ends, 0, ends);
+        int room = (port ? getResources().getDisplayMetrics().widthPixels - 2 * dk(20) : dock.getHeight() > 0 ? dock.getHeight() : dk(612)) - 2 * ends;
+        dockBtn = Math.min(dk(76), room / keys.size()) & ~1;
+        int line = Math.max(24, Math.round(dockBtn * 0.49f / 12) * 12);      // the icons are drawn on a grid of 24: at 36 or 48 px their lines fall on whole dots
+        for (int i = 0; i < keys.size(); i++) {
+            if (i > 0) {
+                View g = new View(this);
+                dock.addView(g, port ? new LinearLayout.LayoutParams(0, 1, 1f) : new LinearLayout.LayoutParams(1, 0, 1f));
+            }
+            ImageButton b = (ImageButton) keys.get(i);
+            // app icons are rendered at exactly iconPx: pad so they're drawn 1:1 (no blurry rescale)
+            int p = "line".equals(b.getTag()) ? (dockBtn - line) / 2 : Math.max(0, (dockBtn - iconPx) / 2);
+            b.setPadding(p, p, p, p);
+            if (!"line".equals(b.getTag())) b.setScaleType(ImageView.ScaleType.CENTER);
+            dock.addView(b, new LinearLayout.LayoutParams(dockBtn, dockBtn));
+        }
     }
 
-    View dockGap() {
-        View g = new View(this);
-        g.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
-        return g;
+    /** Maps, music and phone get CarDash's own line icon on the rail; everything else keeps the app's icon. */
+    int lineIcon(String pkg) {
+        if (pkg.equals(player())) return R.drawable.ic_note;
+        if (pkg.equals(mapsPkg)) return R.drawable.ic_map;
+        return pkg.equals(phonePkg) ? R.drawable.ic_phone : 0;
     }
 
-    /** A flat dock key (Back, Recents, screensaver, shortcuts): icon only, the theme's secondary colour. */
+    String mapsPkg, phonePkg;     // found with the app list, off the UI thread
+
+    void resetDock() {
+        SharedPreferences.Editor ed = sp.edit().remove("dockInit");
+        for (int i = 0; i < SLOTS; i++) ed.remove("dock" + i);
+        ed.apply();
+        buildDock();
+        toast("App rail reset");
+    }
+
+    void addDockApp() {
+        for (int i = 0; i < SLOTS; i++) {
+            String p = sp.getString("dock" + i, null);
+            if (p == null || (appsLoaded && !byPkg.containsKey(p))) { pickDock(i); return; }
+        }
+        toast("The app rail is full. Long-press an app on it to change or remove it.");
+    }
+
+    /** One of CarDash's own keys on the rail: a line icon in the text colour. */
     ImageButton sysKey(int icon, String label, View.OnClickListener click, View.OnLongClickListener longClick) {
         ImageButton b = dockButton();
-        b.setBackground(look.rippleRect(dp(16)));
         b.setImageResource(icon);
-        b.setImageTintList(look.csl(look.text2));
-        int p = Math.round(dockBtn * 0.3f);
-        b.setPadding(p, p, p, p);
+        b.setImageTintList(look.csl(look.text));
+        b.setTag("line");
         b.setContentDescription(label);
         b.setOnClickListener(click);
         if (longClick != null) b.setOnLongClickListener(longClick);
@@ -1866,20 +2406,14 @@ public class MainActivity extends Activity {
 
     ImageButton dockButton() {
         ImageButton b = new ImageButton(this);
-        b.setBackground(look.slot(dp(16)));
+        b.setBackground(look.rippleRound());
         b.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        // app icons are rendered at exactly iconPx: pad so they're drawn 1:1 (no blurry rescale)
-        int sz = dockBtn > 0 ? dockBtn : dp(66), p = Math.max(dp(4), (sz - iconPx) / 2);
-        b.setPadding(p, p, p, p);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(sz, sz);
-        lp.leftMargin = lp.rightMargin = dp(7);
-        b.setLayoutParams(lp);
         Anim.press(b, 0.88f);
         return b;
     }
 
     void pickDock(int slot) {
-        pickApp("Dock slot " + (slot + 1), sp.getString("dock" + slot, null), true, pkg -> {
+        pickApp("App for the rail", sp.getString("dock" + slot, null), true, pkg -> {
             if (pkg == null) sp.edit().remove("dock" + slot).apply();
             else sp.edit().putString("dock" + slot, pkg).apply();
             buildDock();
@@ -1948,89 +2482,90 @@ public class MainActivity extends Activity {
                 .show();
     }
 
-    void showSettings() {
-        final boolean locOk = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
-        final int alert = sp.getInt("alert", 0);
-        final String unit = mph() ? "mph" : "km/h";
-        final int saverMin = saverMinutes();
-        final List<String> labels = new ArrayList<>();
-        final List<Runnable> acts = new ArrayList<>();
-        labels.add("Updates:  " + updateSummary());                                acts.add(this::showUpdates);
-        String gu = greetUser();
-        labels.add("Greeting:  " + (!greetOn() ? "off" : gu.isEmpty() ? "on  ·  add your name" : "on  ·  " + gu));
-        acts.add(this::showGreetSettings);
-        labels.add("Music card:  " + musicCardLabel());                          acts.add(this::showMusicCardMenu);
-        labels.add("Music player:  " + playerLabel());                           acts.add(this::pickPlayer);
-        labels.add("Theme:  " + THEME_NAMES[themeMode()]);                       acts.add(this::pickTheme);
-        labels.add("Car colour:  " + CAR_COLOR_NAMES[carColorIndex()]);          acts.add(this::pickCarColor);
-        labels.add("Car style:  " + (carStyle() == CarArt.SEDAN ? "Sedan" : "Hatchback")); acts.add(this::pickCarStyle);
-        labels.add("Car view:  " + (carView() == DriveView.REAR ? "behind the car" : "top-down")); acts.add(this::pickCarView);
-        final String pl = plateText();
-        labels.add("Number plate:  " + (pl.isEmpty() ? "blank" : pl));            acts.add(this::pickPlate);
-        labels.add("Rear badge:  " + badgeLabel());                               acts.add(this::showBadgeMenu);
-        labels.add("Speed units:  " + unit);                                     acts.add(this::toggleUnits);
-        labels.add("Speed alert:  " + (alert == 0 ? "off" : alert + " " + unit)); acts.add(this::pickAlert);
-        labels.add("Screensaver:  " + (saverMin == 0 ? "off" : "after " + saverMin + " min idle")); acts.add(this::pickSaver);
-        final boolean saverCar = sp.getBoolean("saverCar", true);
-        labels.add("Parked car on screensaver:  " + (saverCar ? "on" : "off"));
-        acts.add(() -> { sp.edit().putBoolean("saverCar", !saverCar).apply(); applyCar(); toast("Parked car on screensaver: " + (!saverCar ? "on" : "off")); });
-        final boolean moveOff = sp.getBoolean("saverMoveOff", true);
-        labels.add("Screensaver started by hand closes when you drive off:  " + (moveOff ? "yes" : "no"));
-        acts.add(() -> { sp.edit().putBoolean("saverMoveOff", !moveOff).apply(); toast("Manual screensaver closes when driving: " + (!moveOff ? "yes" : "no")); });
-        final boolean saverCat = sp.getBoolean("saverCat", true);
-        labels.add("Sleepy cat on the parked car:  " + (saverCat ? "on" : "off"));
-        acts.add(() -> { sp.edit().putBoolean("saverCat", !saverCat).apply(); applyCar(); toast("Sleepy cat: " + (!saverCat ? "on" : "off")); });
-        labels.add("Smooth motion:  " + Pace.describe());                         acts.add(this::pickMotion);
-        labels.add("RAM optimiser…");                                            acts.add(this::showOptimizer);
-        labels.add("Layout:  " + (dashLayout() ? "Dash cam" : "Standard"));       acts.add(this::pickLayout);
-        labels.add("Dash cam…");                                                 acts.add(this::showCamSettings);
-        final boolean autoPlay = sp.getBoolean("autoPlay", false);
-        labels.add("Resume music after start:  " + (autoPlay ? "on" : "off"));
-        acts.add(() -> { sp.edit().putBoolean("autoPlay", !autoPlay).apply(); toast("Resume music after start: " + (!autoPlay ? "on" : "off")); });
-        labels.add("Media access:  " + (listenerOk() ? "granted" : "tap to grant")); acts.add(this::openListenerSettings);
-        labels.add("Location (speed):  " + (locOk ? "granted" : "tap to grant"));
-        acts.add(() -> {
-            if (locOk) openAppInfo(getPackageName());
-            else requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,
-                    Manifest.permission.ACCESS_COARSE_LOCATION}, 1);
-        });
-        labels.add("System bars:  " + new String[]{"shown", "status bar hidden", "all hidden"}[barsMode()]); acts.add(this::pickBars);
-        labels.add("Set CarDash as Home app");
-        acts.add(() -> { if (!tryStart(new Intent(Settings.ACTION_HOME_SETTINGS))) startSafe(new Intent(Settings.ACTION_SETTINGS)); });
-        labels.add("Reset dock to defaults");
-        acts.add(() -> {
-            SharedPreferences.Editor ed = sp.edit().remove("dockInit");
-            for (int i = 0; i < SLOTS; i++) ed.remove("dock" + i);
-            ed.apply();
-            buildDock();
-        });
-        labels.add("Android settings");                                          acts.add(() -> startSafe(new Intent(Settings.ACTION_SETTINGS)));
-        final boolean diag = sp.getBoolean("diagOn", false);
-        labels.add("Diagnostic logs:  " + (diag ? "ON  ·  recording" : "off"));      acts.add(this::showDiag);
-        labels.add("About CarDash  ·  v" + updater.installedName());              acts.add(this::showAbout);
-        new AlertDialog.Builder(this, dlg())
-                .setTitle("CarDash")
-                .setItems(labels.toArray(new String[0]), (d, w) -> acts.get(w).run())
-                .setNegativeButton("Close", null)
-                .show();
-    }
+    void showSettings() { pages.open(Pages.SETTINGS); }
 
     int carColorIndex() {
         int c = sp.getInt("carColor", 0);
         for (int i = 0; i < CAR_COLORS.length; i++) if (CAR_COLORS[i] == c) return i;
-        return 0;
+        return -1;                             // a colour the owner mixed
     }
 
-    void pickCarColor() {
-        new AlertDialog.Builder(this, dlg())
-                .setTitle("Car colour")
-                .setSingleChoiceItems(CAR_COLOR_NAMES, carColorIndex(), (d, w) -> {
-                    sp.edit().putInt("carColor", CAR_COLORS[w]).apply();
-                    applyCar();
-                    d.dismiss();
-                })
-                .show();
+    // ------------------------------------------------------------------ wallpaper
+
+    static final int REQ_WALL = 45, REQ_SAVE = 46, REQ_LOAD = 47;
+    static final long WALL_AFTER_MS = 60_000;
+    ImageView wallIv;
+    boolean wallOn;                // the wallpaper is what shows, not the road
+    String wallKey = "";           // what the picture in wallIv was made for
+    long movedLast = Long.MIN_VALUE;
+
+    int wall() { int w = sp.getInt("wall", 0); return w < 0 || w > Wall.OWN || w == Wall.OWN && !Wall.file(this).exists() ? 0 : w; }
+
+    /** Paints the chosen wallpaper if what it depends on changed: which one, the colours, the screen. */
+    void applyWall() {
+        View all = findViewById(R.id.main);
+        final int which = wall(), w = all.getWidth(), h = all.getHeight();
+        if (which == Wall.OFF || w == 0) { wallKey = ""; wallCheck(); return; }
+        final Look L = look;
+        final String key = which + " " + L.theme + L.light + " " + w + "x" + h + (which == Wall.OWN ? " " + Wall.file(this).lastModified() : "");
+        if (key.equals(wallKey)) { wallCheck(); return; }
+        wallKey = key;
+        bg.execute(() -> {
+            final Bitmap b = Wall.make(this, which, L, w, h);
+            ui.post(() -> {
+                if (!key.equals(wallKey) || isDestroyed()) return;
+                if (b == null) wallKey = "";
+                wallIv.setImageBitmap(b);
+                wallCheck();
+            });
+        });
     }
+
+    /** The wallpaper shows once the car has stood for a minute; the road is back as soon as it moves. */
+    void wallCheck() {
+        if (wallIv == null) return;
+        long now = SystemClock.elapsedRealtime();
+        if (lastSpeed >= 2f && now - lastFix < 5000) movedLast = now;
+        boolean parked = movedLast == Long.MIN_VALUE || now - movedLast > WALL_AFTER_MS;
+        boolean want = !wallKey.isEmpty() && wallIv.getDrawable() != null && (parked || sp.getBoolean("wallDrive", false));
+        if (want == wallOn) { if (wallKey.isEmpty() && wallIv.getVisibility() != View.VISIBLE) wallIv.setImageDrawable(null); return; }
+        wallOn = want;
+        wallIv.animate().cancel();
+        carBox.setVisibility(View.VISIBLE);
+        if (want) wallIv.setVisibility(View.VISIBLE);
+        Runnable done = () -> {
+            if (wallOn) carBox.setVisibility(View.INVISIBLE);          // under the picture: nothing there to draw
+            else { wallIv.setVisibility(View.GONE); if (wallKey.isEmpty()) wallIv.setImageDrawable(null); }
+        };
+        syncDriveActive();
+        if (resumed) wallIv.animate().alpha(want ? 1f : 0f).setDuration(want ? 900 : 350).withEndAction(done).start();
+        else { wallIv.setAlpha(want ? 1f : 0f); done.run(); }
+    }
+
+    void setWall(int w) {
+        if (w == Wall.OWN && !Wall.file(this).exists()) { pickFile("image/*", REQ_WALL); return; }
+        sp.edit().putInt("wall", w).apply();
+        applyWall();
+    }
+
+    /** Android's file picker, for a picture or a backup. */
+    void pickFile(String type, int req) {
+        for (String act : new String[]{Intent.ACTION_OPEN_DOCUMENT, Intent.ACTION_GET_CONTENT})
+            try { startActivityForResult(new Intent(act).addCategory(Intent.CATEGORY_OPENABLE).setType(type), req); return; } catch (Exception ignored) { }
+        if (req == REQ_LOAD) { backups.found(); return; }
+        new AlertDialog.Builder(this, dlg()).setTitle("No file picker")
+                .setMessage("This head unit has no app for choosing a file. Install a file manager or a gallery app, and try again.")
+                .setPositiveButton("OK", null).show();
+    }
+
+    void onWallPicked(Uri uri) {
+        bg.execute(() -> {
+            final String err = Wall.take(this, uri);
+            ui.post(() -> { if (err != null) toast(err); else setWall(Wall.OWN); });
+        });
+    }
+
+    final Backups backups = new Backups(this);
 
     int carStyle() { return sp.getInt("carStyle", CarArt.HATCH) == CarArt.SEDAN ? CarArt.SEDAN : CarArt.HATCH; }
 
@@ -2046,7 +2581,7 @@ public class MainActivity extends Activity {
     }
 
     /** Push style + colour + theme to the dashboard car (cross-fades) and the screensaver car. */
-    int carView() { return sp.getInt("carView", DriveView.TOP) == DriveView.REAR ? DriveView.REAR : DriveView.TOP; }
+    int carView() { return sp.getInt("carView", DriveView.REAR) == DriveView.REAR ? DriveView.REAR : DriveView.TOP; }
 
     String plateText() { return sp.getString("plate", "CARDASH"); }
 
@@ -2102,11 +2637,19 @@ public class MainActivity extends Activity {
         et.requestFocus();
     }
 
+    /** Seen from above the car stands clear of the island and the status pill; upright, clear of the pill. */
+    void padScene() {
+        boolean top = carView() == DriveView.TOP;
+        drive.setPadding(0, top ? dk(80) : 0, 0, top || port ? dk(74) : 0);
+    }
+
     void applyCar() {
         applyBadge();
-        drive.setLook(carView(), carStyle(), carColor(), look.light, plateText(), look.card);
+        padScene();
+        drive.setLook(carView(), carStyle(), carColor(), look.light, plateText(), look.bg);
         saver.setCar(sp.getBoolean("saverCar", true) ? carStyle() : -1, sp.getInt("carColor", 0));
         saver.setCat(sp.getBoolean("saverCat", true));
+        saver.setStyle(saverStyle());
     }
 
     // ------------------------------------------------------------------ boot-lid badge (owner's own)
@@ -2199,6 +2742,1168 @@ public class MainActivity extends Activity {
         });
     }
 
+    // ------------------------------------------------------------------ the island
+
+    class IslandHost implements IslandView.Host {
+        @Override public void islandPrev() { skip(false); }
+        @Override public void islandPlayPause() { playPause(); }
+        @Override public void islandNext() { skip(true); }
+        @Override public void islandOpenPlayer() { openPlayer(); }
+        @Override public void islandClock() { if (drawerOpen) hideDrawer(); pages.close(); showSaver(true); }
+        @Override public void islandBackToLink() { openLink(); }
+        @Override public void islandSettings() { pages.section = 2; pages.open(Pages.SETTINGS); }
+        @Override public void islandSeek(float p) {
+            if (ctl == null || duration <= 0) return;
+            ctl.getTransportControls().seekTo((long) (p * duration));
+        }
+        @Override public void islandHush() { hushVoice(); }
+        @Override public void islandOpenHealth() { warnSeen = warnKey(); watchCar(); pages.open(warnSeen >= 100 ? Pages.TYRES : Pages.HEALTH); }
+        @Override public void islandOpenCar() { pages.open(Pages.CAR); }
+        @Override public void islandOpenNav() { fire(navOpen); }
+        @Override public void islandOpenMessage() { fire(msgOpen); }
+        @Override public boolean islandMoving() { return lastSpeed >= 1.4f && SystemClock.elapsedRealtime() - lastFix < 5000; }
+        @Override public void islandRead() { readAloud(msgFrom, msgText); }
+        @Override public void islandAnswer(boolean yes) {
+            fire(yes ? callAnswer : callDecline);
+            if (!yes) island.setCall(null, false, false);
+        }
+    }
+
+    // Kept only while they are on the island, in memory: never written to the settings or the logs.
+    String callKey, navKey, msgKey, msgFrom, msgText;
+    android.app.PendingIntent callAnswer, callDecline, navOpen, msgOpen;
+
+    final MediaListener.Sink noteSink = new NoteSink();
+    class NoteSink implements MediaListener.Sink {
+        @Override public void onNote(MediaListener.Note n) {
+            if (n.kind == MediaListener.CALL) {
+                callKey = n.key;
+                callAnswer = n.answer;
+                callDecline = n.decline;
+                if (saverOn && n.answer != null) hideSaver();
+                island.setCall(n.title, n.answer != null, n.decline != null);
+            } else if (n.kind == MediaListener.NAV) {
+                navKey = n.key;
+                navOpen = n.open;
+                island.setNav(n.title, n.text, n.icon);
+            } else {
+                msgKey = n.key;
+                msgOpen = n.open;
+                msgFrom = n.title;
+                msgText = n.text;
+                island.showMessage(n.title, n.text);
+            }
+        }
+
+        @Override public void onNoteGone(String key) {
+            if (key.equals(callKey)) { callKey = null; callAnswer = callDecline = null; island.setCall(null, false, false); }
+            if (key.equals(navKey)) { navKey = null; navOpen = null; island.setNav(null, null, null); }
+            if (key.equals(msgKey)) { msgKey = null; msgOpen = null; island.clearMessage(); }
+        }
+    }
+
+    /** Leaving the dashboard: what was on the island from other apps is dropped. A call or route still going on comes back with it. */
+    void hush() {
+        callKey = navKey = msgKey = msgFrom = msgText = null;
+        callAnswer = callDecline = navOpen = msgOpen = null;
+        island.setCall(null, false, false);
+        island.setNav(null, null, null);
+        island.clearMessage();
+        if (voice != null) voice.stop();
+    }
+
+    void fire(android.app.PendingIntent p) {
+        if (p == null) return;
+        try { p.send(); } catch (Exception e) { toast("That app didn't respond"); }
+    }
+
+    void setIsland(boolean on) {
+        sp.edit().putBoolean("island", on).apply();
+        island.enabled = on;
+        island.update();
+    }
+
+    static final String[] MOTIONS = {"Automatic", "Everything moves", "Calm", "Still"};
+    static final String[] MOTIONS_ABOUT = {"Automatic", "Everything moves. For a stronger unit", "Calm. The bars move a little slower, no glow", "Still. The bars stand still"};
+    final Sound sound = new Sound();
+
+    int islandMotion() {
+        int m = choice("islandMotion", 0, MOTIONS.length);
+        return m == 0 ? unit.tier == Unit.LIGHT ? IslandView.CALM : IslandView.FULL : m - 1;
+    }
+
+    void pickMotion() {
+        new AlertDialog.Builder(this, dlg()).setTitle("Movement on the island").setSingleChoiceItems(MOTIONS_ABOUT, choice("islandMotion", 0, MOTIONS.length), (d, w) -> {
+            d.dismiss();
+            sp.edit().putInt("islandMotion", w).apply();
+            island.setMotion(islandMotion());
+            syncIsland();
+        }).setNegativeButton("Cancel", null).show();
+    }
+
+    /** The bars move, and listen, only while they can be seen. */
+    void syncIsland() {
+        boolean up = resumed && !saverOn && !camOpen;
+        island.setAwake(up);
+        boolean want = up && island.enabled && island.playing && island.moves() != IslandView.STILL && sp.getBoolean("islandReal", false)
+                && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+        if (!sound.turn(want)) {
+            sp.edit().putBoolean("islandReal", false).apply();
+            toast("This unit doesn't let apps follow the sound. The bars move by themselves");
+        }
+    }
+
+    void setFollow(boolean on) {
+        if (on && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_BARS);
+            return;
+        }
+        sp.edit().putBoolean("islandReal", on).apply();
+        syncIsland();
+    }
+
+    void setIslandNotes(boolean on) {
+        sp.edit().putBoolean("islandNotes", on).apply();
+        MediaListener.attach(noteSink, on);
+        if (!on) hush();
+        else if (!listenerOk()) openListenerSettings();
+    }
+
+    android.speech.tts.TextToSpeech voice;
+    boolean voiceReady;
+
+    /** The unit's own voice, started the first time it is needed. The music dips while it speaks. */
+    void readAloud(final String who, final String text) {
+        if (who == null) return;
+        if (voice != null && voiceReady) { speak(who, text); return; }
+        if (voice != null) return;               // still starting
+        voice = new android.speech.tts.TextToSpeech(getApplicationContext(), st -> ui.post(() -> {
+            if (voice == null) return;
+            voiceReady = st == android.speech.tts.TextToSpeech.SUCCESS;
+            if (voiceReady) { speak(who, text); return; }
+            voice.shutdown();
+            voice = null;
+            toast("This unit has no voice installed. Add one in Android settings, under Text-to-speech.");
+        }));
+    }
+
+    void speak(String who, String text) {
+        final android.media.AudioAttributes aa = new android.media.AudioAttributes.Builder()
+                .setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build();
+        final android.media.AudioFocusRequest f = new android.media.AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                .setAudioAttributes(aa).build();
+        voice.setAudioAttributes(aa);
+        voice.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener() {
+            @Override public void onStart(String id) { }
+            @Override public void onDone(String id) { am.abandonAudioFocusRequest(f); }
+            @Override public void onError(String id) { am.abandonAudioFocusRequest(f); }
+            @Override public void onStop(String id, boolean interrupted) { am.abandonAudioFocusRequest(f); }
+        });
+        am.requestAudioFocus(f);
+        voice.speak(who.isEmpty() ? text : "Message from " + who + ". " + text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "msg");
+    }
+
+    // ------------------------------------------------------------------ the car's own readings
+
+    static final int[] DOORS = {CarCodec.DOOR_FL, CarCodec.DOOR_FR, CarCodec.DOOR_RL, CarCodec.DOOR_RR, CarCodec.BOOT, CarCodec.BONNET};
+
+    /** Which side the driver sits on: decides which front door is "the driver's". Guessed from the time zone, changeable. */
+    boolean driverRight() {
+        if (sp.contains("driverRight")) return sp.getBoolean("driverRight", true);
+        String z = java.util.TimeZone.getDefault().getID();
+        return z.matches("(Australia/.*|Pacific/(Auckland|Fiji|Port_Moresby)|Europe/(London|Dublin|Malta|Jersey|Guernsey|Isle_of_Man)|Asia/(Nicosia|"
+                + "Kolkata|Calcutta|Dhaka|Karachi|Colombo|Kathmandu|Thimphu|Tokyo|Hong_Kong|Macau|Singapore|Kuala_Lumpur|Kuching|Bangkok|Jakarta|"
+                + "Makassar|Jayapura|Brunei)|Africa/(Johannesburg|Nairobi|Kampala|Dar_es_Salaam|Lusaka|Harare|Maputo|Blantyre|Gaborone|Windhoek|"
+                + "Maseru|Mbabane)|Indian/(Mauritius|Maldives|Mahe)|America/(Jamaica|Barbados|Port_of_Spain|Guyana|Nassau))");
+    }
+
+    /** 1 open, 0 shut, NaN not known; sides sorted out for this car. */
+    float door(int d) {
+        CarCodec.Values v = car.values;
+        boolean swap = sp.getBoolean("carSwap", false);
+        int k = !swap ? d : d == CarCodec.DOOR_FL ? CarCodec.DOOR_FR : d == CarCodec.DOOR_FR ? CarCodec.DOOR_FL
+                : d == CarCodec.DOOR_RL ? CarCodec.DOOR_RR : d == CarCodec.DOOR_RR ? CarCodec.DOOR_RL : d;
+        float x = v.get(k);
+        if (!Float.isNaN(x) || k > CarCodec.DOOR_FR) return x;
+        return v.get((k == CarCodec.DOOR_FR) == driverRight() ? CarCodec.DOOR_DRIVER : CarCodec.DOOR_PASS);
+    }
+
+    /** What is open, in words; "" if everything CarDash can see is shut, null if it can't see any door. */
+    String openDoors() {
+        String first = null;
+        int n = 0, known = 0;
+        for (int d : DOORS) {
+            float x = door(d);
+            if (Float.isNaN(x)) continue;
+            known++;
+            if (x == 1f) { n++; if (first == null) first = CarCodec.NAMES[d]; }
+        }
+        return known == 0 ? null : n == 0 ? "" : n == 1 ? first + " open" : n + " doors open";
+    }
+
+    final TextView[] tileNum = new TextView[3], tileUnit = new TextView[3], tileName = new TextView[3];
+
+    void buildCarTiles() {
+        if (carTiles.getChildCount() == 0) for (int i = 0; i < 3; i++) {
+            LinearLayout col = new LinearLayout(this), row = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            tileNum[i] = new TextView(this);
+            tileUnit[i] = new TextView(this);
+            tileName[i] = new TextView(this);
+            tileNum[i].setTypeface(getResources().getFont(R.font.num_medium));
+            tileNum[i].setFontFeatureSettings("tnum");
+            tileUnit[i].setTypeface(getResources().getFont(R.font.num_medium));
+            tileName[i].setTypeface(getResources().getFont(R.font.ui));
+            tileNum[i].setIncludeFontPadding(false);
+            tileUnit[i].setIncludeFontPadding(false);
+            LinearLayout.LayoutParams ul = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            ul.leftMargin = dp(4);
+            row.addView(tileNum[i]);
+            row.addView(tileUnit[i], ul);
+            col.addView(row);
+            col.addView(tileName[i]);
+            carTiles.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }
+        for (int i = 0; i < 3; i++) { px(tileNum[i], dk(34)); px(tileUnit[i], dk(19)); px(tileName[i], dk(17)); }
+    }
+
+    static String carValue(int key, float v) {
+        if (Float.isNaN(v)) return null;
+        return key == CarCodec.VOLT ? String.format(Locale.US, "%.1f", v) : Integer.toString(Math.round(v));
+    }
+
+    static final int[] TILE_KEYS = {CarCodec.FUEL, CarCodec.FUEL_L, CarCodec.VOLT, CarCodec.OUTSIDE, CarCodec.COOLANT, CarCodec.RPM};
+    static final String[] TILE_UNITS = {"%", "L", "V", "°C", "°C", "rpm"};
+
+    // ---- trips and car care
+
+    int cardPage = Pages.CAR;                  // what a tap on the car card opens
+
+    TripLog trips() { return TripService.log(this); }
+
+    boolean tripsOn() { return sp.getBoolean("trips", false); }
+
+    // ---- parking
+
+    boolean parkOn() { return sp.getBoolean("park", false); }
+
+    /** Latitude and longitude of the car, or null. */
+    double[] spot() {
+        Park p = TripService.park(this);
+        if (parkOn() && p.known()) return new double[]{p.lat, p.lon};
+        return Double.isNaN(trips().lat) ? null : new double[]{trips().lat, trips().lon};
+    }
+
+    void parkChanged() { pages.parkChanged(); if (saverOn) saverFacts(); }
+
+    /** @param end 0 = off */
+    void setParkTimer(long end) {
+        TripService.park(this).stay(end);
+        TripService.keep(this);
+        parkChanged();
+    }
+
+    /** "45 min left to park", or null without a timer. */
+    String parkLine() {
+        Park p = TripService.park(this);
+        if (p.until == 0) return null;
+        long m = p.left(TripService.now());
+        return m <= 0 ? "Parking time is up" : (m < 60 ? m + " min" : m / 60 + " h " + m % 60 + " min") + " left to park";
+    }
+
+    private void parkMinute() {
+        Park p = TripService.park(this);
+        if (!p.tell(TripService.now())) return;
+        TripService.keep(this);
+        beep();
+        toast(parkLine());
+    }
+
+    // ---- distance lines on the reversing camera
+
+    GuideView guide;
+
+    void showGuide() {
+        if (guide == null) { guide = new GuideView(this); rearAspect.addView(guide); }
+        vis(guide, sp.getBoolean("guides", true) || guide.adjusting);
+    }
+
+    void lineUp() {
+        if (rearMode() != 1) { toast("Choose the head unit's camera first: Settings, Cameras"); return; }
+        openCam();
+        if (!camOpen) return;                          // it asked something first
+        switchCam(true);
+        showGuide();
+        guide.adjust(true);
+        showGuide();
+        ui.removeCallbacks(hideCamBar);
+        camBar.setVisibility(View.INVISIBLE);
+    }
+
+    void tripChanged() {                       // at most every 5 s while a trip is on
+        if (!car.live && !shows(Board.TRIP)) renderCar();
+        renderTrip();
+        pages.tripChanged();
+    }
+
+    /** A distance in the owner's units, as {number, unit}. */
+    String[] far(double metres) {
+        double d = metres / (mph() ? 1609.344 : 1000);
+        return new String[]{String.format(Locale.US, d < 100 ? "%.1f" : "%,.0f", d), mph() ? "mi" : "km"};
+    }
+
+    String farText(double metres) { String[] f = far(metres); return f[0] + " " + f[1]; }
+
+    static String lasted(long ms) {
+        long m = Math.round(ms / 60_000.0);
+        return m < 60 ? m + " min" : m / 60 + " h " + m % 60 + " min";
+    }
+
+    /** "Oil and filter due in 300 km", or null when nothing is due soon. */
+    String serviceDue() {
+        long now = System.currentTimeMillis();
+        TripLog.Job j = trips().due(now);
+        return j == null ? null : j.name + " " + jobDue(j, now, true);
+    }
+
+    /** @param brief only the limit that is near, for the one line on the dashboard */
+    String jobDue(TripLog.Job j, long now, boolean brief) {
+        double km = trips().odo() < 0 ? Double.NaN : j.kmLeft(trips().odo()), days = j.daysLeft(now);
+        if (km <= 0 || days <= 0) return "is overdue";
+        if (brief && km <= 500) days = Double.NaN;
+        else if (brief && days <= 14) km = Double.NaN;
+        StringBuilder b = new StringBuilder("due in ");
+        if (!Double.isNaN(km)) b.append(farText(Math.rint(km / 10) * 10_000).replace(".0 ", " "));
+        if (!Double.isNaN(km) && !Double.isNaN(days)) b.append(" or ");
+        if (!Double.isNaN(days)) b.append(days < 60 ? Math.round(days) + " days" : Math.round(days / 30.4) + " months");
+        return Double.isNaN(km) && Double.isNaN(days) ? "needs an odometer reading" : b.toString();
+    }
+
+    // ---- routines
+
+    static MainActivity live;                  // for TripService: the dashboard, also while it is behind another app
+    Boolean wasNight;
+
+    Routines routines() { return TripService.routines(this); }
+
+    void saveRoutines() {
+        sp.edit().putString("routines", routines().text()).apply();
+        TripService.sync(this);
+    }
+
+    /**
+     * Has the car been started since the last time? True after a boot, or after ten minutes asleep. The
+     * unit may close CarDash seconds after waking, so what was seen last is kept in the settings.
+     */
+    private boolean carStarted(boolean mark) {
+        int boot = Boot.count(this);
+        long gap = SystemClock.elapsedRealtime() - SystemClock.uptimeMillis(), was = sp.getLong("rtGap", -1);
+        boolean fresh = was < 0 || sp.getInt("rtBoot", -2) != boot || gap - was >= NEW_SESSION_MS;
+        if (mark || !fresh && Math.abs(gap - was) > 5000) sp.edit().putLong("rtGap", gap).putInt("rtBoot", boot).apply();
+        return fresh;
+    }
+
+    private final Runnable started = () -> {
+        if (!resumed || !carStarted(true)) return;         // marked only now: closed before this, the next start does it
+        routineEvent(Routines.START);
+    };
+
+    void routineStart() {
+        if (!carStarted(false)) return;
+        ui.removeCallbacks(started);
+        ui.postDelayed(started, 6000);                      // the unit's own start-up comes first
+    }
+
+    void routineEvent(int event) { for (Routines.Rule r : routines().rules) if (r.when == event) routine(r); }
+
+    /** Runs a rule if it is on and fits the time of day. */
+    void routine(Routines.Rule r) {
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        if (!r.on || !r.fits(c.get(java.util.Calendar.HOUR_OF_DAY) * 60 + c.get(java.util.Calendar.MINUTE), c.get(java.util.Calendar.DAY_OF_WEEK) - 1)) return;
+        run(r);
+    }
+
+    void run(Routines.Rule r) {
+        Diag.log("routine", Routines.WHEN[r.when] + ": " + r.acts.size() + " step(s)");
+        for (int i = 0; i < r.acts.size(); i++) {
+            final Routines.Act a = r.acts.get(i);
+            ui.postDelayed(() -> act(a), i * 1200L);
+        }
+    }
+
+    private void act(Routines.Act a) {
+        switch (a.what) {
+            case Routines.OPEN: launch(a.arg); break;
+            case Routines.PLAY: if (!am.isMusicActive()) { if (ctl != null) ctl.getTransportControls().play(); else sendKey(KeyEvent.KEYCODE_MEDIA_PLAY); } break;
+            case Routines.PAUSE: if (ctl != null) ctl.getTransportControls().pause(); else sendKey(KeyEvent.KEYCODE_MEDIA_PAUSE); break;
+            case Routines.VOLUME:
+                try { am.setStreamVolume(AudioManager.STREAM_MUSIC, Math.round(am.getStreamMaxVolume(AudioManager.STREAM_MUSIC) * Integer.parseInt(a.arg) / 100f), 0); }
+                catch (RuntimeException e) { Diag.log("routine", "volume: " + e); }
+                break;
+            case Routines.SAVER:
+                if (resumed) { showSaver(false); break; }
+                comeBack();
+                ui.postDelayed(() -> { if (resumed) showSaver(false); }, 1200);
+                break;
+            case Routines.HOME: if (!resumed) comeBack(); break;
+            case Routines.LAYOUT: if (!useBoard(Board.find(boards, a.arg))) Diag.log("routine", "no such dashboard"); break;
+            default: if (!a.arg.isEmpty()) readAloud("", a.arg); break;
+        }
+    }
+
+    private void comeBack() { startSafe(First.toFront(this)); }
+
+    // ---- voice control: a tap, one sentence, done. The unit's own speech service does the listening.
+
+    private android.speech.SpeechRecognizer ear;
+    private android.media.AudioFocusRequest earFocus;
+    private final Runnable askOver = () -> island.setAsk(null, null);
+    private final Runnable earLimit = () -> { if (ear != null) answer("I didn't hear anything", "Tap the microphone and try again", false); };
+
+    boolean canHear() { return android.speech.SpeechRecognizer.isRecognitionAvailable(this); }
+
+    void setVoiceKey(boolean on) {
+        if (on && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC);
+            return;
+        }
+        sp.edit().putBoolean("voiceKey", on).apply();
+        buildDock();
+    }
+
+    void talk() {
+        if (ear != null) { hushVoice(); return; }
+        if (!canHear()) { answer("This unit has no speech service", "See Voice control in Settings", false); return; }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC);
+            return;
+        }
+        pages.close();
+        ui.removeCallbacks(askOver);
+        if (voice != null) voice.stop();
+        earFocus = new android.media.AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE).build();
+        am.requestAudioFocus(earFocus);
+        island.setAsk("Listening", "Say \u201cplay music\u201d or \u201ctake me home\u201d");
+        try {
+            ear = android.speech.SpeechRecognizer.createSpeechRecognizer(this);
+            ear.setRecognitionListener(new Ear());
+            String lang = Locale.getDefault().getLanguage().equals("en") ? Locale.getDefault().toLanguageTag() : "en-US";
+            ear.startListening(new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, lang)
+                    .putExtra(android.speech.RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName())
+                    .putExtra(android.speech.RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                    .putExtra(android.speech.RecognizerIntent.EXTRA_PREFER_OFFLINE, cm.getActiveNetwork() == null)
+                    .putExtra(android.speech.RecognizerIntent.EXTRA_MAX_RESULTS, 4));
+            ui.postDelayed(earLimit, 15_000);
+        } catch (RuntimeException e) {
+            Diag.log("voice", "didn't start: " + e);
+            answer("The speech service didn't start", "Try again, or check it in Android settings", false);
+        }
+    }
+
+    /** Lets go of the microphone and gives the music back. */
+    private void earOff() {
+        ui.removeCallbacks(earLimit);
+        if (ear != null) { try { ear.cancel(); ear.destroy(); } catch (RuntimeException ignored) { } ear = null; }
+        if (earFocus != null) { am.abandonAudioFocusRequest(earFocus); earFocus = null; }
+    }
+
+    void hushVoice() {
+        earOff();
+        ui.removeCallbacks(askOver);
+        if (island != null) island.setAsk(null, null);
+    }
+
+    private void answer(String text, String hint, boolean aloud) {
+        earOff();
+        island.setAsk(text, hint);
+        ui.removeCallbacks(askOver);
+        ui.postDelayed(askOver, 4500);
+        if (aloud) readAloud("", text);
+    }
+
+    private class Ear implements android.speech.RecognitionListener {
+        private List<String> words(Bundle b) {
+            List<String> l = b == null ? null : b.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION);
+            return l == null ? new ArrayList<>() : l;
+        }
+        @Override public void onPartialResults(Bundle b) {
+            List<String> l = words(b);
+            if (ear != null && !l.isEmpty() && l.get(0) != null && !l.get(0).isEmpty()) island.setAsk(l.get(0), "Listening");
+        }
+        @Override public void onResults(Bundle b) { if (ear != null) heard(words(b)); }
+        @Override public void onError(int e) {
+            if (ear == null) return;
+            Diag.log("voice", "error " + e);
+            boolean net = e == android.speech.SpeechRecognizer.ERROR_NETWORK || e == android.speech.SpeechRecognizer.ERROR_NETWORK_TIMEOUT || e == android.speech.SpeechRecognizer.ERROR_SERVER;
+            boolean quiet = e == android.speech.SpeechRecognizer.ERROR_NO_MATCH || e == android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT;
+            answer(net ? "Speech needs internet here" : quiet ? "I didn't catch that" : "The speech service had a problem",
+                    net ? "Or download English for offline use in the speech app" : "Tap the microphone and try again", false);
+        }
+        @Override public void onReadyForSpeech(Bundle b) { }
+        @Override public void onBeginningOfSpeech() { }
+        @Override public void onRmsChanged(float v) { }
+        @Override public void onBufferReceived(byte[] b) { }
+        @Override public void onEndOfSpeech() { }
+        @Override public void onEvent(int t, Bundle b) { }
+    }
+
+    void heard(List<String> guesses) {
+        Voice.Order o = Voice.of(guesses);
+        Diag.log("voice", "order " + o.what);              // never the words
+        int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+        String said = guesses.isEmpty() ? "" : guesses.get(0);
+        switch (o.what) {
+            case Voice.PLAY: answer("Playing", said, false); act(new Routines.Act(Routines.PLAY, "")); break;
+            case Voice.PAUSE: answer("Paused", said, false); act(new Routines.Act(Routines.PAUSE, "")); break;
+            case Voice.NEXT: answer("Next song", said, false); skip(true); break;
+            case Voice.PREVIOUS: answer("Previous song", said, false); skip(false); break;
+            case Voice.PLAY_THIS: {
+                answer("Looking for " + o.arg, player() == null ? said : "In " + labelOf(player()), false);
+                Intent i = new Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
+                        .putExtra(android.provider.MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
+                        .putExtra(android.app.SearchManager.QUERY, o.arg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                if (player() != null && tryStart(new Intent(i).setPackage(player()))) break;
+                if (!tryStart(i)) answer("Your player can't search by voice", "Try \u201cplay music\u201d", false);
+                break;
+            }
+            case Voice.LOUDER: case Voice.SOFTER: {
+                int v = Math.max(0, Math.min(max, am.getStreamVolume(AudioManager.STREAM_MUSIC) + (o.what == Voice.LOUDER ? 1 : -1) * Math.max(1, max / 8)));
+                answer(o.what == Voice.LOUDER ? "Louder" : "Softer", said, false);
+                act(new Routines.Act(Routines.VOLUME, "" + Math.round(v * 100f / max)));
+                break;
+            }
+            case Voice.VOLUME: answer("Volume " + o.arg + "%", said, false); act(new Routines.Act(Routines.VOLUME, o.arg)); break;
+            case Voice.MUTE: answer("Sound switched", said, false); am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_TOGGLE_MUTE, 0); break;
+            case Voice.GO: {
+                answer("Finding the way", o.arg, false);
+                String q = Uri.encode(o.arg);
+                if (!tryStart(new Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=" + q)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        && !tryStart(new Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + q)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)))
+                    answer("No maps app took that", "Install one, then try again", false);
+                break;
+            }
+            case Voice.CALL: {
+                String n = o.arg.replaceAll("[^0-9+*#]", "");
+                if (n.length() >= 3 && !o.arg.matches(".*[a-z].*")) {
+                    answer("Ready to call " + o.arg, "Press call on the next screen", false);
+                    if (tryStart(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(n))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))) break;
+                }
+                if (phonePkg == null) { answer("No phone app found", "Pick one for the app rail first", false); break; }
+                answer("Opening the phone", "CarDash can't see your contacts, so pick the name there", false);
+                launch(phonePkg);
+                break;
+            }
+            case Voice.LINK:
+                if (linkApp() == null) { answer("I can't find that app", "Choose it in Settings, Island", false); break; }
+                answer("Opening " + linkName(), said, false);
+                openLink();
+                break;
+            case Voice.OPEN: {
+                List<String> names = new ArrayList<>();
+                for (AppEntry e : apps) names.add(e.label);
+                int i = Voice.app(o.arg, names);
+                if (i < 0) { answer("I can't find " + o.arg, "Say the name as it is under the icon", false); break; }
+                answer("Opening " + names.get(i), said, false);
+                launch(apps.get(i).pkg);
+                break;
+            }
+            case Voice.HOME: hushVoice(); if (drawerOpen) hideDrawer(); break;
+            case Voice.SAVER: hushVoice(); showSaver(true); break;
+            case Voice.CAMERA: hushVoice(); openCam(); break;
+            case Voice.SETTINGS: hushVoice(); showSettings(); break;
+            case Voice.APPS: hushVoice(); showDrawer(); break;
+            case Voice.STOP: hushVoice(); break;
+            case Voice.READ:
+                if (msgFrom == null) { answer("No new message", sp.getBoolean("islandNotes", false) ? said : "Turn on Calls, messages and turns in Settings", false); break; }
+                hushVoice();
+                readAloud(msgFrom, msgText);
+                break;
+            case Voice.LAYOUT: {
+                List<String> names = new ArrayList<>();
+                for (Board b : boards) names.add(b.name);
+                int i = Voice.app(o.arg, names);
+                if (i < 0) { answer("No dashboard called " + o.arg, "You have " + android.text.TextUtils.join(", ", names), false); break; }
+                answer("Dashboard: " + names.get(i), said, false);
+                useBoard(i);
+                break;
+            }
+            case Voice.WEATHER: {
+                if (!weatherOn()) { answer("Weather is off", "Turn it on in Settings, Driving", true); break; }
+                boolean old = sky.old(System.currentTimeMillis());
+                answer(old ? "I have no fresh forecast" : degrees(sky.temp) + " degrees, " + weatherLine().toLowerCase(Locale.getDefault()), old ? "It needs internet" : said, true);
+                break;
+            }
+            case Voice.TIME: answer("It's " + clockTv.getText(), said, true); break;
+            case Voice.LIMIT: {
+                int n = limitHere();
+                answer(n > 0 ? "The limit is " + n : "I don't know the limit here", limitFeed.on() ? said : "Turn speed limits on in Settings, Driving", true);
+                break;
+            }
+            case Voice.TYRES: {
+                Tyres t = tyreFeed.tyres;
+                if (!tyreFeed.on() || !t.any()) { answer("I can't read the tyres", tyreFeed.on() ? "No sensor has spoken yet" : "Turn tyre pressure on in Settings, Driving", true); break; }
+                StringBuilder b = new StringBuilder();
+                for (int i = 0; i < 4; i++) if (t.known(i)) b.append(b.length() == 0 ? "" : ", ").append(Tyres.NAMES[i]).append(' ').append(Tyres.show(t.kpa[i], tyreFeed.unit()));
+                answer(tyreLine() != null ? tyreLine() : "Your tyres are fine", b.toString(), true);
+                break;
+            }
+            case Voice.SPEED:
+                answer(lastSpeed < 0 ? "No GPS yet" : Math.round(lastSpeed * (mph() ? 2.23694f : 3.6f)) + (mph() ? " miles" : " kilometres") + " an hour", said, true);
+                break;
+            case Voice.FUEL: {
+                String v = car.live ? carValue(CarCodec.FUEL, car.values.get(CarCodec.FUEL)) : null;
+                String l = car.live ? carValue(CarCodec.FUEL_L, car.values.get(CarCodec.FUEL_L)) : null;
+                answer(v != null ? "The tank is " + v + " percent full" : l != null ? l + " litres left" : "I can't read the fuel level", v == null && l == null ? "It needs car data" : said, true);
+                break;
+            }
+            case Voice.DOORS: {
+                String d = car.live ? openDoors() : null;
+                answer(d == null ? "I can't read the doors" : d.isEmpty() ? "All doors are closed" : d, d == null ? "It needs car data" : said, true);
+                break;
+            }
+            case Voice.FAULTS: {
+                String f = watch.now != Health.FINE ? Health.TITLE[watch.now] : faultLine();
+                answer(f != null ? f : car.report != null ? "The car reports no faults" : "I can't read faults", f == null && car.report == null ? "It needs an OBD-II plug" : said, true);
+                if (f != null) pages.open(Pages.HEALTH);
+                break;
+            }
+            case Voice.PARKED:
+                if (spot() == null) { answer("I don't know where the car was parked", "Turn parking on in Settings, Driving", true); break; }
+                hushVoice();
+                pages.open(Pages.PARK);
+                break;
+            case Voice.TRIP: {
+                TripLog l = trips();
+                TripLog.Trip t = l.cur != null ? l.cur : l.trips.isEmpty() ? null : l.trips.get(l.trips.size() - 1);
+                answer(t == null || !tripsOn() ? "No trip to tell you about" : farText(t.m) + " in " + lasted(t.end - t.start), tripsOn() ? said : "Turn trips on in Settings", true);
+                break;
+            }
+            default: answer("I didn't understand that", said.isEmpty() ? "Tap the microphone and try again" : "I heard: " + said, false); break;
+        }
+    }
+
+    // ---- weather, from open-meteo.com; only when the owner turned it on
+
+    Weather sky = new Weather();
+    private long skyTried, skyGot;             // elapsedRealtime
+    private int skyFails;
+    private double skyLat = Double.NaN, skyLon, hereLat = Double.NaN, hereLon;
+    private boolean skyBusy;
+    final Runnable weatherTick = this::weatherLook;
+
+    boolean weatherOn() { return sp.getBoolean("weather", false); }
+
+    boolean fahrenheit() { return sp.getBoolean("fahrenheit", "US".equals(Locale.getDefault().getCountry())); }
+
+    /** "19", or "–" when it isn't known. */
+    String degrees(double c) { return Double.isNaN(c) ? "\u2013" : "" + Math.round(fahrenheit() ? c * 1.8 + 32 : c); }
+
+    void setWeather(boolean on) {
+        sp.edit().putBoolean("weather", on).apply();
+        skyFails = 0;
+        skyTried = 0;
+        weatherLook();
+    }
+
+    /** A long way from where the forecast is for: get the one for here. */
+    private void weatherMoved(Location l) {
+        boolean first = Double.isNaN(hereLat);
+        hereLat = l.getLatitude();
+        hereLon = l.getLongitude();
+        if (!weatherOn() || skyBusy) return;
+        if (first && skyGot == 0 || skyGot != 0 && far(skyLat, skyLon) && SystemClock.elapsedRealtime() - skyTried > 10 * 60_000) { ui.removeCallbacks(weatherTick); ui.post(weatherTick); }
+    }
+
+    private boolean far(double lat, double lon) { return Math.abs(lat - hereLat) + Math.abs(lon - hereLon) > 0.25; }      // roughly 25 km
+
+    private void weatherLook() {
+        ui.removeCallbacks(weatherTick);
+        if (sky.code < 0 && weatherOn()) try { sky = readWeather(sp.getString("weatherLast", "{}"), sp.getLong("weatherAt", 0)); } catch (org.json.JSONException ignored) { }
+        renderWeather();
+        if (!weatherOn() || !resumed) return;
+        double lat = Double.isNaN(hereLat) ? sp.getFloat("lat", 999f) : hereLat, lon = Double.isNaN(hereLat) ? sp.getFloat("lon", 999f) : hereLon;
+        long now = SystemClock.elapsedRealtime();
+        boolean moved = skyGot != 0 && !Double.isNaN(hereLat) && far(skyLat, skyLon);
+        // after a failure: 1, 2, 4 ... 30 minutes
+        long wait = skyFails > 0 ? skyTried + Math.min(30, 1L << Math.min(5, skyFails - 1)) * 60_000 - now : skyGot != 0 && !moved ? skyGot + Weather.FRESH - now : 0;
+        if (skyBusy || lat > 90) wait = Math.max(wait, 60_000);
+        if (wait > 0) { ui.postDelayed(weatherTick, wait + 500); return; }
+        if (cm == null || cm.getActiveNetwork() == null) { ui.postDelayed(weatherTick, 2 * 60_000); return; }
+        skyBusy = true;
+        skyTried = now;
+        final String url = Weather.url(lat, lon);
+        net.execute(() -> {
+            String got = null;
+            Weather w = null;
+            String wrong = null;
+            try { got = updater.get(url); w = readWeather(got, System.currentTimeMillis()); if (w.code < 0) wrong = "no weather in the answer"; }
+            catch (Exception e) { wrong = e.getClass().getSimpleName(); }
+            final String text = got, why = wrong;
+            final Weather fresh = w;
+            ui.post(() -> {
+                skyBusy = false;
+                if (why == null) {
+                    skyFails = 0;
+                    skyGot = SystemClock.elapsedRealtime();
+                    skyLat = lat;
+                    skyLon = lon;
+                    sky = fresh;
+                    sp.edit().putString("weatherLast", text).putLong("weatherAt", fresh.at).apply();
+                } else { skyFails++; Diag.log("weather", "not fetched (" + why + ")"); }
+                if (isDestroyed()) return;
+                weatherLook();
+            });
+        });
+    }
+
+    /** Whatever the service leaves out stays unknown. */
+    static Weather readWeather(String text, long at) throws org.json.JSONException {
+        org.json.JSONObject o = new org.json.JSONObject(text), now = o.optJSONObject("current"), h = o.optJSONObject("hourly"), d = o.optJSONObject("daily");
+        Weather w = new Weather();
+        w.at = at;
+        if (now != null) { w.temp = now.optDouble("temperature_2m"); w.code = now.optInt("weather_code", -1); }
+        org.json.JSONArray hi = d == null ? null : d.optJSONArray("temperature_2m_max"), lo = d == null ? null : d.optJSONArray("temperature_2m_min");
+        if (hi != null) w.high = hi.optDouble(0);
+        if (lo != null) w.low = lo.optDouble(0);
+        org.json.JSONArray t = h == null ? null : h.optJSONArray("time");
+        if (t == null) return w;
+        org.json.JSONArray ht = h.optJSONArray("temperature_2m"), hc = h.optJSONArray("weather_code"), hr = h.optJSONArray("precipitation_probability");
+        int n = Math.min(72, t.length());
+        w.hour = new long[n];
+        w.hourTemp = new double[n];
+        w.hourRain = new double[n];
+        w.hourCode = new int[n];
+        for (int i = 0; i < n; i++) {
+            w.hour[i] = t.optLong(i);
+            w.hourTemp[i] = ht == null ? Double.NaN : ht.optDouble(i);
+            w.hourRain[i] = hr == null ? Double.NaN : hr.optDouble(i);
+            w.hourCode[i] = hc == null ? -1 : hc.optInt(i, -1);
+        }
+        return w;
+    }
+
+    String hourText(long s) {
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        c.setTimeInMillis(s * 1000);
+        return DateFormat.is24HourFormat(this) ? String.format(Locale.US, "%02d:%02d", c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE))
+                : new SimpleDateFormat("h a", Locale.getDefault()).format(c.getTime());
+    }
+
+    /** What matters most for the drive, in a few words. */
+    String weatherLine() {
+        long now = System.currentTimeMillis();
+        if (sky.icy()) return "Roads may be icy";
+        int i = sky.nextWet(now);
+        if (i >= 0) return Weather.words(sky.hourCode[i]) + " around " + hourText(sky.hour[i]);
+        i = sky.nextDry(now);
+        return Weather.words(sky.code) + (i >= 0 ? " until " + hourText(sky.hour[i]) : "");
+    }
+
+    void renderWeather() {
+        if (look == null || weatherBox == null) return;
+        long now = System.currentTimeMillis();
+        boolean on = weatherOn(), old = sky.old(now);
+        if (shows(Board.WEATHER)) {
+            if (!on) weatherBox.show("Weather is off", "Tap to turn it on. It needs internet");
+            else if (old) weatherBox.show("Waiting for the weather", skyFails > 0 ? "No answer yet. It needs internet, such as your phone's hotspot" : "It needs internet and your place from GPS");
+            else {
+                double r = sky.chance(now);
+                String u = fahrenheit() ? "°F" : "°C";
+                weatherBox.show(weatherLine(), null, degrees(sky.temp), u, "Now", degrees(sky.high), u, "Today's high", Double.isNaN(r) ? "\u2013" : "" + Math.round(r), "%", "Rain, 6 hours");
+            }
+            weatherBox.line.setTextColor(on && !old && sky.icy() ? look.warn : look.text);
+        }
+        float gloom = 0, fog = 0, fall = 0;
+        int kind = on && !old && sp.getBoolean("weatherRoad", unit.tier != Unit.LIGHT) ? Weather.kind(sky.code) : Weather.CLEAR;
+        if (kind == Weather.CLOUDY) gloom = 0.7f;
+        else if (kind == Weather.FOG) { gloom = 0.8f; fog = 0.92f; }
+        else if (kind >= Weather.RAIN) { fall = Weather.force(sky.code); gloom = 0.7f + 0.3f * fall; fog = 0.2f + 0.3f * fall; }
+        if (Pace.heat.level > Heat.FINE) fall = 0;             // wet and grey still, but no drops to draw
+        drive.fallStill = unit.tier != Unit.LIGHT;
+        drive.setWeather(gloom, fog, fall, kind == Weather.SNOW);
+        pages.weatherChanged();
+    }
+
+    // ---- car health
+
+    final Health.Watch watch = new Health.Watch();
+    int warnSeen = Health.FINE;                // the warning the owner has already opened
+    private final Runnable watchAgain = this::watchCar;
+
+    void watchCar() {
+        ui.removeCallbacks(watchAgain);
+        int was = watch.now;
+        float nan = Float.NaN;
+        int w = watch.look(SystemClock.elapsedRealtime(), car.live ? car.values.get(CarCodec.COOLANT) : nan, car.live ? car.values.get(CarCodec.RPM) : nan,
+                car.live ? car.values.get(CarCodec.VOLT) : nan);
+        if (w != was) Diag.log("car", w == Health.FINE ? "heat and battery fine" : "warning: " + Health.TITLE[w]);
+        int key = warnKey(), t = tyreFeed.on() ? tyreFeed.tyres.worst() : -1;
+        if (key != warnSeen) warnSeen = Health.FINE;
+        boolean show = key != Health.FINE && warnSeen == Health.FINE;
+        island.setWarn(!show ? null : key < 100 ? Health.TITLE[w] : tyreLine(), !show ? null : key < 100 ? Health.HINT[w] : tyreFeed.tyres.hint(t, tyreFeed.unit()));
+        if (watch.again > 0) ui.postDelayed(watchAgain, watch.again + 50);
+        if (w != was) renderCar();
+    }
+
+    /** Which warning is up, as one number: heat and battery first, then 100 and more for a tyre. */
+    private int warnKey() {
+        int t = watch.now == Health.FINE && tyreFeed.on() ? tyreFeed.tyres.worst() : -1;
+        return t < 0 ? watch.now : 100 + t * 10 + tyreFeed.tyres.state(t);
+    }
+
+    // ---- the way back to Android Auto or CarPlay, while it runs behind the dashboard
+
+    private static final Link link = new Link();             // outlives the activity, like the session it watches
+    private long leftAt;
+    private String launched;                                 // opened from here last
+    private List<AppEntry> linkApps;                         // everything on this unit that carries a phone, likeliest first
+    private static boolean linkPicked;                       // the owner said which: only what is really in front changes it
+    private static String linkNow, linkScreen;               // the one in use, and its screen when it has no icon of its own
+    private final Runnable linkLook = this::lookLink;
+
+    boolean linkOn() { return sp.getBoolean("linkBack", true); }
+
+    /** The owner's choice, or null when CarDash finds out by itself. */
+    String linkOwn() { String own = sp.getString("linkApp", null); return own != null && installed(own) ? own : null; }
+
+    private List<AppEntry> linkApps() {
+        if (linkApps == null && appsLoaded) {
+            linkApps = new ArrayList<>();
+            for (AppEntry e : apps) if (Link.fits(e.pkg, e.label) > 0) linkApps.add(e);
+            Collections.sort(linkApps, (x, y) -> Link.fits(y.pkg, y.label) - Link.fits(x.pkg, x.label));
+        }
+        return linkApps == null ? new ArrayList<>() : linkApps;
+    }
+
+    /** The app that carries Android Auto or CarPlay on this unit. A unit can have one for each: then the one used last. null = none. */
+    String linkApp() {
+        String own = linkOwn();
+        if (own != null) return own;
+        if (linkNow != null) return linkNow;
+        String last = sp.getString("linkFront", null);
+        if (last != null && installed(last)) return last;
+        List<AppEntry> all = linkApps();
+        if (all.isEmpty()) return null;
+        String[] l = new String[all.size()];
+        for (int i = 0; i < l.length; i++) l[i] = all.get(i).label;
+        return all.get(Math.max(0, Link.forPhone(l, (linkSigns & 8) != 0))).pkg;       // named for this kind of phone, if one is
+    }
+
+    /** More than one app could be it, and nothing has shown which. */
+    boolean linkUnsure() {
+        String last = sp.getString("linkFront", null);
+        return linkOwn() == null && linkNow == null && (last == null || !installed(last)) && linkApps().size() > 1;
+    }
+
+    /** Asked once, on the first tap. After that CarDash follows the one that was really open. */
+    private void askLink() {
+        final List<AppEntry> all = linkApps();
+        String[] n = new String[all.size() + 1];
+        for (int i = 0; i < all.size(); i++) n[i] = all.get(i).label;
+        n[all.size()] = "Another app";
+        new AlertDialog.Builder(this, dlg()).setTitle("Which app is your phone on?")
+                .setItems(n, (d, w) -> {
+                    if (w < all.size()) { pickedLink(all.get(w).pkg); return; }
+                    pickApp("Android Auto or CarPlay app", null, false, p -> { if (p != null) { sp.edit().putString("linkApp", p).apply(); pickedLink(p); } });
+                }).setNegativeButton("Cancel", null).show();
+    }
+
+    private void pickedLink(String pkg) { linkPicked = true; linkUse(pkg); lookLink(); openLink(); }
+
+    private void linkUse(String pkg) {
+        if (pkg == null || pkg.equals(linkNow)) return;
+        linkNow = pkg;
+        sp.edit().putString("linkFront", pkg).apply();
+        Diag.log("link", "now " + pkg);
+    }
+
+    private boolean isLink(String pkg) {
+        if (pkg == null) return false;
+        String own = linkOwn();
+        return own != null && pkg.equals(own) || Link.fits(pkg, labelOf(pkg)) > 0;
+    }
+
+    String linkName() {
+        String p = linkApp();
+        boolean other = false;
+        for (AppEntry e : linkApps()) if (!e.pkg.equals(p) && e.label.toLowerCase(Locale.US).contains("android auto")) other = true;
+        return Link.name(sp.getInt("linkName", 0), p == null ? null : labelOf(p), (linkSigns & 8) != 0, other);
+    }
+
+    void openLink() {
+        if (linkUnsure()) { askLink(); return; }
+        String p = linkApp();
+        Diag.log("link", "back to " + p);
+        Intent i = p == null ? null : pm.getLaunchIntentForPackage(p);
+        if (i == null && p != null && linkScreen != null && linkScreen.startsWith(p + "/"))
+            i = new Intent(Intent.ACTION_MAIN).setClassName(p, linkScreen.substring(p.length() + 1));
+        if (i == null) { toast("Choose the Android Auto or CarPlay app in Settings, Island"); return; }
+        booster.noteLaunch(p);
+        noteRecent(p);
+        launched = p;
+        startSafe(i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK));     // only brings it forward: a reset could restart the session
+    }
+
+    /** The dashboard is in front again. What was in front before it? */
+    private void linkBack() {
+        ui.removeCallbacks(linkLook);
+        if (!linkOn()) { island.setLink(null); return; }
+        final long away = leftAt == 0 ? 0 : SystemClock.elapsedRealtime() - leftAt;
+        final String from = launched;
+        launched = null;
+        loadApps(() -> {
+            final List<AppEntry> all = linkApps();
+            bg.execute(() -> {
+                String screen = away > 0 ? booster.lastInFront(away) : null;
+                String seen = screen == null ? null : screen.substring(0, screen.indexOf('/'));
+                int signs = readSigns(all);
+                ui.post(() -> {
+                    boolean was = isLink(seen != null ? seen : from);
+                    if (was) { if (Link.counts(away)) linkUse(seen != null ? seen : from); if (screen != null) linkScreen = screen; }
+                    // without Usage access: it came up by itself while the phone is on this unit's Wi-Fi
+                    else if (seen == null && from == null && linkApp() != null && (signs & Link.WIFI) != 0)
+                        was = away == 0 ? recents().indexOf(linkApp()) == 0 : away > 3000;
+                    link.back(was, away >= NEW_SESSION_MS);
+                    if (was) Diag.log("link", "came from " + (seen != null ? seen : from != null ? from : linkApp()) + " after " + away / 1000 + " s, signs " + signs);
+                    if (resumed) lookLink();
+                });
+            });
+        });
+    }
+
+    void linkChanged() { linkNow = null; linkPicked = false; if (resumed) lookLink(); }
+
+    private volatile int linkSigns;                          // Link's signs, and 8 for an iPhone on the cable
+    private volatile String linkSound;                       // the one that plays right now
+
+    private void lookLink() {
+        ui.removeCallbacks(linkLook);
+        if (!linkOn() || linkApp() == null) { island.setLink(null); return; }
+        final List<AppEntry> all = linkApps();
+        bg.execute(() -> {
+            linkSigns = readSigns(all);
+            ui.post(() -> {
+                if (!resumed) return;
+                if (linkOwn() == null && !linkPicked) {
+                    if (linkSound != null && linkNow == null) linkUse(linkSound);
+                    else if ((linkSigns & Link.USB) != 0 && all.size() > 1) {
+                        String[] l = new String[all.size()];
+                        for (int i = 0; i < l.length; i++) l[i] = all.get(i).label;
+                        int at = Link.forPhone(l, (linkSigns & 8) != 0);
+                        if (at >= 0) linkUse(all.get(at).pkg);
+                    }
+                }
+                boolean on = link.look(linkSigns & 7, SystemClock.elapsedRealtime());
+                island.setLink(on ? linkName() : null);
+                ui.postDelayed(linkLook, link.waiting() ? 3000 : on ? 10_000 : 30_000);
+            });
+        });
+    }
+
+    private int readSigns(List<AppEntry> all) {
+        int s = PhoneLink.hosted() != null ? Link.WIFI : 0;
+        try {
+            for (android.hardware.usb.UsbDevice d : getSystemService(android.hardware.usb.UsbManager.class).getDeviceList().values()) {
+                if (d.getVendorId() == 0x18D1 && d.getProductId() >= 0x2D00 && d.getProductId() <= 0x2D05) s |= Link.USB;     // an Android phone in accessory mode
+                if (d.getVendorId() == 0x05AC && (d.getProductId() & 0xFF00) == 0x1200) s |= Link.USB | 8;                      // an iPhone
+            }
+        } catch (RuntimeException ignored) { }
+        String by = null, own = sp.getString("linkApp", null);
+        if (own != null) { if (PhoneLink.sounds(msm, listenerCn, own)) by = own; }
+        else for (AppEntry e : all) if (by == null && PhoneLink.sounds(msm, listenerCn, e.pkg)) by = e.pkg;
+        linkSound = by;
+        return by != null ? s | Link.SOUND : s;
+    }
+
+    void askUsage() {
+        if (!tryStart(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))) adbHint("Usage access", "adb shell appops set " + getPackageName() + " GET_USAGE_STATS allow");
+    }
+
+    // ---- tyre pressure
+
+    final TyreFeed tyreFeed = new TyreFeed(this);
+
+    /** "Front left tyre is low", or null. */
+    String tyreLine() {
+        int t = tyreFeed.on() ? tyreFeed.tyres.worst() : -1;
+        return t < 0 ? null : Tyres.title(t, tyreFeed.tyres.state(t));
+    }
+
+    void renderTyres() {
+        if (look == null || tyreBox == null || !shows(Board.TYRES)) return;
+        tyreBox.show(tyreFeed.tyres, tyreFeed.unit(), look, !tyreFeed.on() ? "Tyre pressure is off. Tap to turn it on. It needs add-on sensors" : tyreFeed.tyres.any() ? null : "Waiting for the sensors. Most only speak while the wheels turn");
+    }
+
+    void tyresChanged() {
+        tyreFeed.tyres.expire(SystemClock.elapsedRealtime());
+        renderTyres();
+        watchCar();
+        renderCar();
+        pages.tyresChanged();
+    }
+
+    // ---- steering wheel buttons
+
+    Keys wheelKeys = new Keys();
+
+    /** @return true if this button was taught, so nobody else should get it */
+    boolean wheel(KeyEvent e) {
+        String id = Keys.id(e.getKeyCode(), e.getScanCode());
+        Keys.Act x = id == null ? null : wheelKeys.map.get(id);
+        if (x == null) return false;
+        if (e.getAction() != KeyEvent.ACTION_DOWN) return true;
+        if (x.what == Keys.LOUDER || x.what == Keys.SOFTER) {           // these go on while the button is held
+            am.adjustStreamVolume(AudioManager.STREAM_MUSIC, x.what == Keys.LOUDER ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER, resumed ? 0 : AudioManager.FLAG_SHOW_UI);
+            return true;
+        }
+        if (e.getRepeatCount() > 0) return true;
+        Diag.log("keys", id + ": " + Keys.ACTIONS[x.what]);
+        switch (x.what) {
+            case Keys.PLAY: playPause(); break;
+            case Keys.NEXT: skip(true); break;
+            case Keys.PREVIOUS: skip(false); break;
+            case Keys.MUTE: am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_TOGGLE_MUTE, 0); break;
+            case Keys.TALK: inFront(this::talk); break;
+            case Keys.CALL:
+                if (callAnswer != null) fire(callAnswer);
+                else if (callDecline != null) { fire(callDecline); island.setCall(null, false, false); }
+                break;
+            case Keys.READ: if (msgFrom != null) readAloud(msgFrom, msgText); break;
+            case Keys.HOME: if (!resumed) comeBack(); else { pages.close(); if (drawerOpen) hideDrawer(); } break;
+            case Keys.BOARD: inFront(() -> useBoard((boards.indexOf(board()) + 1) % boards.size())); break;
+            case Keys.CAMERA: inFront(this::openCam); break;
+            case Keys.SAVER: inFront(() -> showSaver(true)); break;
+            case Keys.LINK: openLink(); break;
+            default: launch(x.arg); break;
+        }
+        return true;
+    }
+
+    private void inFront(Runnable r) {
+        if (resumed) { r.run(); return; }
+        comeBack();
+        ui.postDelayed(() -> { if (resumed) r.run(); }, 1200);
+    }
+
+    void saveKeys() { sp.edit().putString("wheelKeys", wheelKeys.text()).apply(); }
+
+    /** "Engine light is on: 2 faults", or null when the car reports none. */
+    String faultLine() {
+        Health.Report r = car.report;
+        if (r == null || (!r.lamp && r.stored.isEmpty())) return null;
+        int n = r.stored.size();
+        String f = n == 1 ? "1 fault stored" : n + " faults stored";
+        return !r.lamp ? f : n == 0 ? "Engine light is on" : "Engine light on, " + f;
+    }
+
+    private void tile(int t, String num, String unit, String name) {
+        setT(tileNum[t], num);
+        setT(tileUnit[t], unit);
+        setT(tileName[t], name);
+        tileNum[t].setTextColor(look.text);
+        tileUnit[t].setTextColor(look.text2);
+        tileName[t].setTextColor(look.text2);
+    }
+
+    private boolean carWas;
+    private long carSaid;
+
+    /** The car card and the island's door warning. Runs only when a reading changed. */
+    void renderCar() {
+        if (look == null || carLine == null || car == null) return;
+        if (car.live != carWas) {
+            carWas = car.live;
+            long now = SystemClock.elapsedRealtime();
+            if (carWas && (carSaid == 0 || now - carSaid > 5 * 60_000)) { carSaid = now; island.flash(R.drawable.ic_check, "Car connected", IslandView.GREEN); }
+        }
+        String open = car.live ? openDoors() : null;
+        int col = look.text;
+        String line, note = null, due = serviceDue();
+        TripLog.Trip trip = null;
+        int page = Pages.CAR;
+        if (!car.live && !car.finding && tripsOn() && !shows(Board.TRIP)) {      // nothing from the car: the card shows the trip
+            TripLog l = trips();
+            trip = l.cur != null && l.cur.m >= TripLog.MIN_M ? l.cur : l.trips.isEmpty() ? null : l.trips.get(l.trips.size() - 1);
+            page = Pages.TRIPS;
+            line = trip == null ? "No trips yet" : trip == l.cur ? "This trip" : "Last trip";
+            if (trip == null) note = "Drive off and it starts counting by itself";
+        } else if (car.source() == CarLink.OFF && !car.finding) {
+            line = "Connect to your car";
+            note = "Doors, fuel, battery and outside temperature, from a CAN box or an OBD-II plug";
+        } else if (!car.live) {
+            line = car.finding ? "Looking for your car" : "Waiting for your car";
+            note = car.state;
+        } else if (open == null) {
+            line = "Connected to your car";
+        } else if (open.isEmpty()) {
+            line = "All doors closed";
+        } else {
+            line = open;
+            col = look.warn;
+        }
+        if (due != null && col != look.warn && !car.finding && (car.live || trip != null)) {   // an open door comes first
+            line = due;
+            col = look.warn;
+            page = Pages.CARE;
+        }
+        String fault = watch.now != Health.FINE ? Health.TITLE[watch.now] : faultLine();
+        if (fault != null && car.live && (open == null || open.isEmpty())) {
+            line = fault;
+            col = look.warn;
+            page = Pages.HEALTH;
+        }
+        String tyre = tyreLine();
+        if (tyre != null && !tyre.equals(line) && (fault == null || !car.live) && (open == null || open.isEmpty())) {
+            line = tyre;
+            col = look.warn;
+            page = Pages.TYRES;
+        }
+        cardPage = page;
+        int t = 0;
+        if (trip != null) {
+            String[] f = tripFigures(trip);
+            tile(0, f[0], f[1], "Distance");
+            tile(1, f[2], f[3], "Time");
+            tile(2, f[4], f[5], "Average");
+            t = 3;
+        }
+        if (car.live) for (int i = 0; i < TILE_KEYS.length && t < 3; i++) {
+            String v = carValue(TILE_KEYS[i], car.values.get(TILE_KEYS[i]));
+            if (v == null || (TILE_KEYS[i] == CarCodec.FUEL_L && car.values.known(CarCodec.FUEL))) continue;
+            tile(t++, v, TILE_UNITS[i], CarCodec.NAMES[TILE_KEYS[i]]);
+        }
+        if (t == 0 && car.live && note == null) note = "Nothing else read yet";
+        for (int i = 0; i < 3; i++) ((View) tileName[i].getParent()).setVisibility(i < t ? View.VISIBLE : View.INVISIBLE);
+        vis(carTiles, t > 0);
+        setT(carLine, line);
+        if (carLine.getCurrentTextColor() != col) carLine.setTextColor(col);
+        if (note != null) setT(carNote, note);
+        vis(carNote, note != null && t == 0);
+
+        int mask = 0;
+        if (open != null) for (int d : DOORS) if (door(d) == 1f) mask |= 1 << d;
+        boolean moving = lastSpeed >= 1.4f;
+        island.setDoor(mask == 0 ? null : open, moving ? "Stop when it's safe and shut it. This stays here until it is shut."
+                : "Shut it before you drive off. This stays here until it is shut.", mask);
+        pages.carChanged();
+    }
+
+    static void vis(View v, boolean on) { int x = on ? View.VISIBLE : View.GONE; if (v.getVisibility() != x) v.setVisibility(x); }
+
+    // ------------------------------------------------------------------ glass
+
+    /** Real blur needs Android 12's render effects; older units simply get a solid background. */
+    boolean blurOn() { return Build.VERSION.SDK_INT >= 31 && sp.getBoolean("glass", false); }
+
+    void blurBehind(boolean on) {
+        if (Build.VERSION.SDK_INT < 31) return;
+        mainView.setRenderEffect(on && blurOn()
+                ? android.graphics.RenderEffect.createBlurEffect(dp(22), dp(22), android.graphics.Shader.TileMode.CLAMP) : null);
+    }
+
     // ------------------------------------------------------------------ theme
 
     int sunDay = -1;
@@ -2211,7 +3916,10 @@ public class MainActivity extends Activity {
         return c == 0 ? look.carAuto : c;
     }
 
-    int dlg() { return look != null && look.light ? R.style.DialogLight : R.style.Dialog; }
+    static final int[] DIALOGS = {R.style.Dialog, R.style.DialogLight, R.style.Dialog1, R.style.DialogLight1, R.style.Dialog2, R.style.DialogLight2,
+            R.style.Dialog3, R.style.DialogLight3, R.style.Dialog4, R.style.DialogLight4, R.style.Dialog5, R.style.DialogLight5};
+
+    int dlg() { return look == null ? R.style.Dialog : DIALOGS[look.theme * 2 + (look.light ? 1 : 0)]; }
 
     /** Night = 6 pm to 5 am, or real sunset to sunrise when that mode is on and a location is known. */
     boolean isNight() {
@@ -2244,10 +3952,12 @@ public class MainActivity extends Activity {
     /** Cheap: called every minute. Only touches views when the theme actually flips. */
     void refreshTheme(boolean force) {
         boolean night = isNight();
+        if (wasNight != null && wasNight != night) routineEvent(night ? Routines.DARK : Routines.LIGHT);
+        wasNight = night;
         drive.setNight(night);
         int mode = themeMode();
         boolean light = mode == 3 || (mode < 2 && !night);
-        Look want = light ? Look.LIGHT : Look.DARK;
+        Look want = Look.of(sp.getInt("colours", 0), light);
         if (want == look && !force) return;
         // cross-fade only while the dashboard is in use: right after the unit wakes up (or CarDash comes
         // back) the old picture is stale anyway, and a full-screen read-back then is just extra work
@@ -2313,58 +4023,79 @@ public class MainActivity extends Activity {
         }
         applyImmersive();
 
-        int one = Math.max(1, dp(1));
-        drivePanel.setBackground(L.card(dp(20), one));
-        mediaCard.setBackground(L.card(dp(20), one));
-        widgetCard.setBackground(L.card(dp(20), one));
-        volCard.setBackground(L.card(dp(20), one));
-        settingsBtn.setBackground(L.card(dp(20), one));
-        settingsBtn.setForeground(L.rippleRect(dp(20)));
-        speedBox.setBackground(L.rippleRect(dp(16)));
-        artIv.setBackground(L.round(L.cardHi, dp(14)));
-        dock.setBackground(L.dockBg(one));
-        drawer.setBackgroundColor(L.drawer);
+        mediaCard.setBackground(L.card(dk(36)));
+        widgetCard.setBackground(L.card(dk(36)));
+        carCard.setBackground(L.card(dk(36)));
+        carCard.setForeground(L.rippleRect(dk(36)));
+        tripBox.look(L, k);
+        clockBox.look(L, k);
+        weatherBox.look(L, k);
+        renderWeather();
+        tyreBox.setBackground(L.card(dk(36)));
+        tyreBox.setForeground(L.rippleRect(dk(36)));
+        renderTyres();
+        statusBox.setBackground(L.card(dp(23)));
+        camKey.setBackground(new android.graphics.drawable.RippleDrawable(L.csl(L.ripple), L.card(dp(23)), null));
+        camKey.setImageTintList(L.csl(L.text));
+        dock.setBackground(L.card(dk(46)));
+        gauge.track = L.track;
+        gauge.on = L.accent;
+        gauge.mark = L.warn;
+        speedBox.setBackground(gauge);
+        speedBox.setForeground(L.rippleRect(dp(20)));
+        artIv.setBackground(L.round(L.cardHi, dk(22)));
+        boolean glass = blurOn();
+        drawer.setBackgroundColor(glass ? (L.drawer & 0xFFFFFF) | 0xB8000000 : L.drawer);
+        placeVolume();
 
         speedTv.setTextColor(L.text);
-        clockTv.setTextColor(L.text);
         titleTv.setTextColor(L.text);
         unitTv.setTextColor(L.text2);
         dateTv.setTextColor(L.text2);
         artistTv.setTextColor(L.text2);
         volTxt.setTextColor(L.text2);
-        gpsTv.setTextColor(L.text3);
-        if (ramTv != null) { ramTv.setTextColor(L.text3); ramTv.setBackground(L.rippleRect(dp(8))); }
+        gpsTv.setTextColor(L.text);
+        if (ramTv != null) { ramTv.setTextColor(L.text2); ramTv.setBackground(L.rippleRect(dp(20))); }
 
-        headingTv.setTextColor(L.text3);
+        headingTv.setTextColor(L.text2);
         greetName.setTextColor(L.text);
         greetLabel.setTextColor(greetUser().isEmpty() ? L.accent : L.text2);
-        posTv.setTextColor(L.text3);
-        durTv.setTextColor(L.text3);
-        appTv.setTextColor(L.accent);
+        posTv.setTextColor(L.text2);
+        durTv.setTextColor(L.text2);
+        appTv.setTextColor(L.text2);
+        carNote.setTextColor(L.text2);
+        ((TextView) findViewById(R.id.drawerTitle)).setTextColor(L.text);
 
-        ColorStateList t1 = L.csl(L.text), t2 = L.csl(L.text2), ln = L.csl(L.line);
+        ColorStateList t1 = L.csl(L.text), t2 = L.csl(L.text2);
+        for (int id : new int[]{R.id.keyBack, R.id.keyRecents, R.id.keyMoon, R.id.keyMore}) {
+            ImageButton b = findViewById(id);
+            b.setImageTintList(t1);
+            b.setBackground(L.rippleRound());
+        }
         wifiIv.setImageTintList(t2);
-        if (camBtn != null) { ((ImageButton) camBtn).setImageTintList(t2); camBtn.setBackground(L.rippleRect(dp(8))); }
         ((ImageButton) prevBtn).setImageTintList(t1);
         ((ImageButton) nextBtn).setImageTintList(t1);
         prevBtn.setBackground(L.rippleRound());
         nextBtn.setBackground(L.rippleRound());
         playBtn.setBackground(L.play());
-        playBtn.setImageTintList(L.csl(L.bg));
+        playBtn.setImageTintList(L.csl(L.card));
         muteBtn.setImageTintList(t2);
         muteBtn.setBackground(L.rippleRound());
-        ((ImageButton) settingsBtn).setImageTintList(t2);
-        prog.setProgressTintList(t1);
+        prog.setProgressTintList(L.csl(L.accent));
         prog.setProgressBackgroundTintList(L.csl(L.track));
-        volBar.setProgressTintList(t1);
+        volBar.setProgressTintList(L.csl(L.accent));
         volBar.setProgressBackgroundTintList(L.csl(L.track));
-        volBar.setThumbTintList(t1);
+        volBar.setThumbTintList(L.csl(L.accent));
 
         applyCar();
+        applyWall();
         if (artBmp == null) setArt(null);
         renderSpeed(lastSpeed);
         applyMediaTint();
+        renderCar();
+        pages.refresh();
         if (gridAdapter != null) { gridAdapter.notifyDataSetChanged(); buildDock(); }
+
     }
 
     void pickTheme() {
@@ -2454,12 +4185,11 @@ public class MainActivity extends Activity {
 
         android.graphics.drawable.GradientDrawable screen = new android.graphics.drawable.GradientDrawable();
         screen.setColor(0xFF000000);
-        screen.setCornerRadius(dp(20));
+        screen.setCornerRadius(dk(36));
         screen.setStroke(Math.max(1, dp(1)), 0xFF23262C);
         camTile.setBackground(screen);
 
-        camBtn.setOnClickListener(v -> openCam());
-        drive.setOnClickListener(v -> { if (sp.getBoolean("camTapCar", true)) openCam(); });
+        drive.setOnClickListener(v -> tapCar());
         camTile.setOnClickListener(v -> openCam());
         reg(wakeRx, new IntentFilter(Intent.ACTION_SCREEN_ON));
         camTile.setOnLongClickListener(v -> { showCamSettings(); return true; });
@@ -2608,6 +4338,7 @@ public class MainActivity extends Activity {
         hideDrawer();
         ui.removeCallbacks(idleR);
         drive.setActive(false);
+        syncIsland();
         camHasFailed = false;
         camLive.setVisibility(camPlayingNow ? View.VISIBLE : View.GONE);
         if (camPlayingNow) camStatus.setVisibility(View.GONE); else setCamStatus("Connecting…");
@@ -2629,6 +4360,7 @@ public class MainActivity extends Activity {
     void closeCam() {
         if (!camOpen) return;
         camOpen = false;
+        if (guide != null) guide.adjust(false);
         camLinkOk = false; // the override was for this viewing only
         camRearOn = false;
         ui.removeCallbacks(hideCamBar);
@@ -2681,6 +4413,7 @@ public class MainActivity extends Activity {
             setCamStatus("Opening the rear camera…");
             camFrame.setVisibility(View.GONE);      // dash cam keeps streaming (Dash cam layout) or stops
             rearAspect.setVisibility(View.VISIBLE);  // surfaceCreated -> startRear()
+            showGuide();
         } else {
             stopRear();
             rearAspect.setVisibility(View.GONE);
@@ -2798,7 +4531,7 @@ public class MainActivity extends Activity {
 
     void updateCamInfo() {
         if (!camOpen || camInfo == null) return;
-        String spd = lastSpeed < 0 ? "" : Math.round(lastSpeed * (mph() ? 2.23694f : 3.6f)) + (mph() ? " MPH" : " KM/H") + "   ·   ";
+        String spd = lastSpeed < 0 ? "" : Math.round(lastSpeed * (mph() ? 2.23694f : 3.6f)) + " " + unitName() + "   ·   ";
         setT(camInfo, spd + clockTv.getText());
     }
 
@@ -2808,59 +4541,55 @@ public class MainActivity extends Activity {
         boolean dash = dashLayout();
         camTile.setVisibility(dash ? View.VISIBLE : View.GONE);
         LinearLayout.LayoutParams mlp = (LinearLayout.LayoutParams) mediaCard.getLayoutParams();
-        mlp.weight = dash ? 36 : 1;
+        mlp.weight = dash ? 46 : 1;
         mediaCard.setLayoutParams(mlp);
         LinearLayout.LayoutParams wlp = (LinearLayout.LayoutParams) widgetCard.getLayoutParams();
         wlp.weight = mlp.weight;
         widgetCard.setLayoutParams(wlp);
-        // compact player under the camera tile
-        int pad = dp(dash ? 12 : 16);
-        mediaCard.setPadding(pad, pad, pad, pad);
-        appTv.setVisibility(dash ? View.GONE : View.VISIBLE);
-        ((View) posTv.getParent()).setVisibility(dash ? View.GONE : View.VISIBLE);
-        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, dash ? 19 : 26);
-        artistTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, dash ? 14 : 17);
-        ((LinearLayout.LayoutParams) prog.getLayoutParams()).topMargin = dp(dash ? 8 : 16);
-        ctlW = -1;
-        sizeMediaButtons();
-        ((LinearLayout.LayoutParams) ((View) playBtn.getParent()).getLayoutParams()).topMargin = dp(dash ? 2 : 10);
-        mediaCard.requestLayout();
         applyOrientation(getResources().getConfiguration());
         updateCamSession();
         if (dash && resumed) { ui.removeCallbacks(linkCheck); ui.postDelayed(linkCheck, 5000); }
     }
 
+    /** The volume row lives in the music card; when an app's widget takes that card's place it gets its own card under it. */
+    void placeVolume() {
+        ViewGroup want = widgetView != null ? rightCol : (ViewGroup) mediaCard;
+        if (volCard.getParent() != want) {
+            ((ViewGroup) volCard.getParent()).removeView(volCard);
+            want.addView(volCard, want == rightCol ? rightCol.indexOfChild(widgetCard) + 1 : want.getChildCount());
+        }
+        boolean own = want == rightCol;
+        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) volCard.getLayoutParams();
+        lp.height = dk(own ? 68 : 48);
+        lp.topMargin = dk(own ? 16 : tight ? 0 : 8);
+        volCard.setLayoutParams(lp);
+        volCard.setBackground(own && look != null ? look.card(dk(34)) : null);
+        pad(volCard, own ? dk(16) : 0, 0, own ? dk(20) : 0, 0);
+    }
+
     int ctlW = -1;
 
     /**
-     * Big, well-spaced media buttons (pressed while driving): previous / next 92 dp, play 96 dp
-     * (Dash cam layout 78 / 82 dp), shrunk only if the row is too narrow to hold them.
-     * Re-run when the controls row changes width.
+     * Big, well-spaced media buttons (pressed while driving), shrunk only if this card is too small to
+     * hold them. Re-run when the card changes size.
      */
     void sizeMediaButtons() {
-        View row = (View) playBtn.getParent();
-        int avail = row.getWidth();
-        int key = avail * 4096 + mediaCard.getHeight();
-        if (avail > 0 && key == ctlW) return;
-        ctlW = key;
-        boolean dash = dashLayout();
-        float side = dash ? 78 : 92, play = dash ? 82 : 96, gap = dash ? 22 : 26;
-        float need = 2 * side + play + 2 * gap;
-        float k = avail > 0 ? Math.min(1f, avail / (float) dp(need)) : 1f;
-        // and short enough to fit under the title / artist / progress in this card
-        int cardH = mediaCard.getHeight() - mediaCard.getPaddingTop() - mediaCard.getPaddingBottom();
-        if (cardH > 0) k = Math.min(k, Math.max(0.55f, (cardH - dp(dash ? 64 : 150)) / (float) dp(play)));
-        sizeBtn(prevBtn, Math.round(side * k), 0, Math.round(side * k * 0.2f));
-        sizeBtn(nextBtn, Math.round(side * k), 0, Math.round(side * k * 0.2f));
-        sizeBtn(playBtn, Math.round(play * k), Math.round(gap * k), Math.round(play * k * 0.27f));
+        int h = mediaCard.getHeight();
+        if (h > 0 && h == ctlW) return;
+        ctlW = h;
+        boolean dash = tight;
+        float side = dash ? 68 : 80, play = dash ? 74 : 94, gap = dash ? 40 : 28, f = 1f;
+        if (h > 0) f = clamp((h - dk(!dash ? 326 : dashLayout() ? 212 : 158)) / (float) dk(play), 0.6f, 1f);
+        sizeBtn(prevBtn, dk(side * f), 0, dk(side * f * 0.22f));
+        sizeBtn(nextBtn, dk(side * f), 0, dk(side * f * 0.22f));
+        sizeBtn(playBtn, dk(play * f), dk(gap), dk(play * f * 0.25f));
     }
 
-    void sizeBtn(View b, int sizeDp, int sideMarginDp, int padDp) {
+    void sizeBtn(View b, int size, int side, int p) {
         LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) b.getLayoutParams();
-        lp.width = lp.height = dp(sizeDp);
-        if (sideMarginDp > 0) { lp.leftMargin = lp.rightMargin = dp(sideMarginDp); lp.setMarginStart(dp(sideMarginDp)); lp.setMarginEnd(dp(sideMarginDp)); }
+        lp.width = lp.height = size;
+        if (side > 0) { lp.setMarginStart(side); lp.setMarginEnd(side); }
         b.setLayoutParams(lp);
-        int p = dp(padDp);
         b.setPadding(p, p, p, p);
     }
 
@@ -2944,7 +4673,7 @@ public class MainActivity extends Activity {
 
     void showCamSettings() {
         final String ssid = sp.getString("camSsid", ""), seen = sp.getString("camSsidSeen", ""), model = sp.getString("camModel", "");
-        final boolean smooth = sp.getBoolean("camSmooth", true), tapCar = sp.getBoolean("camTapCar", true);
+        final boolean smooth = sp.getBoolean("camSmooth", true);
         final List<String> labels = new ArrayList<>();
         final List<Runnable> acts = new ArrayList<>();
         labels.add("Open live view");
@@ -2975,8 +4704,10 @@ public class MainActivity extends Activity {
                         + "network up all the time. Then set the option above to \"connect anyway\" and test whether Android Auto stays smooth.")
                 .setPositiveButton("OK", (d, w) -> showCamSettings())
                 .show());
-        labels.add("Tap the car to open:  " + (tapCar ? "on" : "off"));
-        acts.add(() -> { sp.edit().putBoolean("camTapCar", !tapCar).apply(); showCamSettings(); });
+        labels.add("A tap on the car:  " + CAR_TAPS[carTap()]);
+        acts.add(() -> pick("A tap on the car", CAR_TAPS, carTap(), "carTap"));
+        labels.add("Camera button:  " + CAM_KEYS[camKeyAt()]);
+        acts.add(() -> pick("Camera button", CAM_KEYS, camKeyAt(), "camKey"));
         labels.add("Last connection log…" + (model.isEmpty() ? "" : "   (last camera: " + model + ")"));
         acts.add(this::showCamLog);
         new AlertDialog.Builder(this, dlg())
@@ -3020,6 +4751,7 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ screensaver
 
+    long movedReal;  // the same, counting time asleep
     long movedAt;   // uptime of the last GPS fix with the car moving; 0 = not since CarDash started
 
     int saverMinutes() { return sp.getInt("saverMin", 2); }
@@ -3098,7 +4830,34 @@ public class MainActivity extends Activity {
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
         if (saverOn && e.getAction() == KeyEvent.ACTION_DOWN) hideSaver();
+        if (pages.keyHeard(e) || wheel(e)) return true;
         return super.dispatchKeyEvent(e);
+    }
+
+    int saverStyle() { return Math.max(0, Math.min(2, sp.getInt("saverStyle", SaverFace.PARKED))); }
+
+    private void saverTrack() {
+        saver.setNowPlaying(nowPlayingLine());
+        MediaMetadata m = ctl == null ? null : ctl.getMetadata();
+        saver.setTrack(m == null ? null : first(m, MediaMetadata.METADATA_KEY_TITLE, MediaMetadata.METADATA_KEY_DISPLAY_TITLE),
+                m == null ? null : first(m, MediaMetadata.METADATA_KEY_ARTIST, MediaMetadata.METADATA_KEY_ALBUM_ARTIST));
+    }
+
+    /** What's worth knowing while parked: trouble first, then the weather, the fuel, and how long you've stood here. */
+    void saverFacts() {
+        List<SaverFace.Fact> l = new ArrayList<>();
+        if (sp.getBoolean("saverFacts", true)) {
+            String open = car.live ? openDoors() : null, bad = watch.now != Health.FINE ? Health.TITLE[watch.now] : tyreLine();
+            if (open != null && !open.isEmpty()) l.add(new SaverFace.Fact(open, "", true));
+            if (parkLine() != null) l.add(new SaverFace.Fact(parkLine(), "", TripService.park(this).left(TripService.now()) <= 10));
+            if (bad != null) l.add(new SaverFace.Fact(bad, "", true));
+            if (weatherOn() && !sky.old(System.currentTimeMillis())) l.add(new SaverFace.Fact(degrees(sky.temp) + "°", weatherLine(), sky.icy()));
+            String fuel = car.live ? carValue(CarCodec.FUEL, car.values.get(CarCodec.FUEL)) : null;
+            if (fuel != null) l.add(new SaverFace.Fact(fuel + "%", "fuel", false));
+            long min = movedReal == 0 ? 0 : (SystemClock.elapsedRealtime() - movedReal) / 60_000;
+            if (min > 0) l.add(new SaverFace.Fact(min < 60 ? min + " min" : min / 60 + " h " + min % 60 + " min", "parked", false));
+        }
+        saver.setFacts(l.size() > 3 ? l.subList(0, 3) : l);
     }
 
     String nowPlayingLine() {
@@ -3144,9 +4903,10 @@ public class MainActivity extends Activity {
         saverAt = SystemClock.elapsedRealtime();
         ui.removeCallbacks(idleR);
         ui.removeCallbacks(ticker);
-        saver.setNowPlaying(nowPlayingLine());
+        saverTrack();
+        saverFacts();
         int v = lastSpeed < 0 ? 0 : Math.round(lastSpeed * (mph() ? 2.23694f : 3.6f));
-        saver.setSpeed(v >= 5 ? v + (mph() ? " MPH" : " KM/H") : "");
+        saver.setSpeed(v >= 5 ? v + " " + unitName() : "");
         saver.setAlpha(0f);
         saver.setVisibility(View.VISIBLE);
         saver.holdIntro(true);   // the car rolls in once the fade is done (one still picture while fading)
@@ -3160,6 +4920,7 @@ public class MainActivity extends Activity {
                 })
                 .start();
         drive.setActive(false);
+        syncIsland();
     }
 
     void hideSaver() {
@@ -3187,23 +4948,11 @@ public class MainActivity extends Activity {
     }
 
     /** Frame rate of the long animations (road, screensaver cat, clouds): Auto measures this unit. */
-    void pickMotion() {
-        String[] names = {
-                "Auto (recommended): 60 fps if this unit can hold it without strain, otherwise a cooler, steady 30  ·  now " + (Pace.slow ? "30" : "60"),
-                "60 fps: smoothest, for quick units",
-                "30 fps: lightest, steady on slow units, cooler and quieter for the other apps"};
-        new AlertDialog.Builder(this, dlg())
-                .setTitle("Smooth motion")
-                .setSingleChoiceItems(names, Pace.mode, (d, w) -> {
-                    sp.edit().putInt("motion", w).apply();
-                    Pace.setMode(w);
-                    if (w == Pace.AUTO) Pace.watch(getWindow());
-                    Diag.log("perf", "motion set to " + Pace.describe());
-                    d.dismiss();
-                    toast("Smooth motion: " + Pace.describe());
-                })
-                .setNegativeButton("Close", null)
-                .show();
+    void setMotion(int mode) {
+        sp.edit().putInt("motion", mode).apply();
+        Pace.setMode(mode);
+        if (mode == Pace.AUTO) Pace.watch(getWindow());
+        Diag.log("perf", "motion set to " + Pace.describe());
     }
 
     void pickSaver() {
@@ -3215,7 +4964,7 @@ public class MainActivity extends Activity {
             if (opts[i] == saverMinutes()) cur = i;
         }
         new AlertDialog.Builder(this, dlg())
-                .setTitle("Screensaver  ·  the moon on the dock starts it now")
+                .setTitle("Screensaver  ·  tap the clock to start it now")
                 .setPositiveButton("Start now", (d, w) -> showSaver(true))
                 .setSingleChoiceItems(names, cur, (d, w) -> {
                     sp.edit().putInt("saverMin", opts[w]).apply();
@@ -3229,7 +4978,8 @@ public class MainActivity extends Activity {
 
     final Runnable ramTick = new RamTick();
     class RamTick implements Runnable {
-        @Override public void run() { updateRam(); ui.postDelayed(this, 15_000); }
+        @Override public void run() { updateRam(); if (heatTurn = !heatTurn) feelHeat(); ui.postDelayed(this, 15_000); }
+        private boolean heatTurn;
     }
 
     final Runnable homeClean = new HomeClean();
@@ -3255,14 +5005,14 @@ public class MainActivity extends Activity {
 
     void updateRam() {
         int pct = booster.usedPct();
-        setT(ramTv, "RAM " + pct + "%");
-        int col = pct >= 88 ? look.alert : look.text3;
+        setT(ramTv, "Memory " + pct + "%");
+        int col = pct >= 88 ? look.alert : look.text2;
         if (ramTv.getCurrentTextColor() != col) ramTv.setTextColor(col);
     }
 
     void manualClean() {
         if (booster.busy) return;
-        setT(ramTv, "CLEANING");
+        setT(ramTv, "Cleaning");
         booster.cleanNow(dockSet(), player());
     }
 
@@ -3620,6 +5370,12 @@ public class MainActivity extends Activity {
             if (res == RESULT_OK && data != null && data.getData() != null) onBadgePicked(data.getData());
             return;
         }
+        if (req == REQ_WALL || req == REQ_SAVE || req == REQ_LOAD) {
+            Uri u = res == RESULT_OK && data != null ? data.getData() : null;
+            if (u == null) return;
+            if (req == REQ_WALL) onWallPicked(u); else if (req == REQ_SAVE) backups.save(u); else backups.load(u);
+            return;
+        }
         if (req != REQ_WIDGET_BIND && req != REQ_WIDGET_CONFIG) return;
         int id = sp.getInt("widgetPending", -1);
         if (id < 0) return;
@@ -3654,8 +5410,8 @@ public class MainActivity extends Activity {
             return;
         }
         ui.removeCallbacks(ticker);
-        mediaCard.setVisibility(View.GONE);
-        widgetCard.setVisibility(View.VISIBLE);
+        placeVolume();
+        placeCards();
         widgetListen(true);
     }
 
@@ -3665,8 +5421,8 @@ public class MainActivity extends Activity {
         if (id >= 0) try { widgetHost.deleteAppWidgetId(id); } catch (Exception ignored) { }
         boolean was = widgetView != null;
         if (widgetView != null) { widgetCard.removeView(widgetView); widgetView = null; }
-        widgetCard.setVisibility(View.GONE);
-        mediaCard.setVisibility(View.VISIBLE);
+        placeVolume();
+        placeCards();
         if (was) {
             widgetListen(false);
             trackKey = null;
@@ -3786,11 +5542,11 @@ public class MainActivity extends Activity {
         greetWelcome = welcome;
         greetPhrase = phrase;
         if (user.isEmpty()) {   // no name yet: the small line invites you to add one
-            greetLabel.setText("TAP TO ADD YOUR NAME");
+            greetLabel.setText("Tap to add your name");
             greetLabel.setTextColor(look.accent);
             greetName.setText(phrase);
         } else {
-            greetLabel.setText(phrase.toUpperCase(Locale.getDefault()));
+            greetLabel.setText(phrase);
             greetLabel.setTextColor(look.text2);
             greetName.setText(user);
         }
@@ -3800,11 +5556,11 @@ public class MainActivity extends Activity {
     /** Largest size up to greetNamePx that fits the slot on one line (long names shrink, then ellipsize). */
     void fitGreetName() {
         float px = greetNamePx > 0 ? greetNamePx : dp(40);
-        int avail = (speedBox.getWidth() > 0 ? speedBox.getWidth() : drivePanel.getWidth() / 2) - dp(16);
+        int avail = dk(port ? 560 : cardsLeft() ? railLeft() ? 360 : 270 : railLeft() ? 260 : dashLayout() ? 440 : 520);   // short of the island and the cards
         android.text.TextPaint tp = new android.text.TextPaint(greetName.getPaint());
         tp.setTextSize(px);
         float w = tp.measureText(greetName.getText().toString());
-        if (avail > 0 && w > avail) px = Math.max(dp(22), px * avail / w);
+        if (avail > 0 && w > avail) px = Math.max(dk(28), px * avail / w);
         if (Math.abs(greetName.getTextSize() - px) > 0.5f) greetName.setTextSize(TypedValue.COMPLEX_UNIT_PX, px);
     }
 

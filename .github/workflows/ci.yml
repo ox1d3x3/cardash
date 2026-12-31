@@ -28,6 +28,37 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Check the car data reader, trip log, fault codes, routines, voice orders, dashboards, weather, speed limits, tyres, wheel buttons and phone link
+        run: |
+          mkdir -p /tmp/check
+          javac -d /tmp/check app/src/main/java/xyz/ox1de/cardash/CarCodec.java tools/CarCodecCheck.java
+          java -cp /tmp/check xyz.ox1de.cardash.CarCodecCheck
+          javac -d /tmp/check app/src/main/java/xyz/ox1de/cardash/{TripLog,Qr}.java tools/TripLogCheck.java
+          java -cp /tmp/check xyz.ox1de.cardash.TripLogCheck
+          javac -d /tmp/check app/src/main/java/xyz/ox1de/cardash/Health.java tools/HealthCheck.java
+          java -cp /tmp/check xyz.ox1de.cardash.HealthCheck
+          javac -d /tmp/check app/src/main/java/xyz/ox1de/cardash/Routines.java tools/RoutinesCheck.java
+          java -cp /tmp/check xyz.ox1de.cardash.RoutinesCheck
+          javac -d /tmp/check app/src/main/java/xyz/ox1de/cardash/Voice.java tools/VoiceCheck.java
+          java -cp /tmp/check xyz.ox1de.cardash.VoiceCheck
+          javac -d /tmp/check app/src/main/java/xyz/ox1de/cardash/Board.java tools/BoardCheck.java
+          java -cp /tmp/check xyz.ox1de.cardash.BoardCheck
+          javac -d /tmp/check app/src/main/java/xyz/ox1de/cardash/Weather.java tools/WeatherCheck.java
+          java -cp /tmp/check xyz.ox1de.cardash.WeatherCheck
+          javac -d /tmp/check app/src/main/java/xyz/ox1de/cardash/Limits.java tools/LimitsCheck.java
+          java -cp /tmp/check xyz.ox1de.cardash.LimitsCheck
+          javac -d /tmp/check app/src/main/java/xyz/ox1de/cardash/{Tyres,Keys,Link,Heat}.java tools/{Tyres,Keys,Link,Heat}Check.java
+          java -cp /tmp/check xyz.ox1de.cardash.TyresCheck
+          java -cp /tmp/check xyz.ox1de.cardash.KeysCheck
+          java -cp /tmp/check xyz.ox1de.cardash.LinkCheck
+          java -cp /tmp/check xyz.ox1de.cardash.HeatCheck
+          javac -d /tmp/check app/src/main/java/xyz/ox1de/cardash/{Park,Guide,Limits,Qr}.java tools/ParkCheck.java
+          java -cp /tmp/check xyz.ox1de.cardash.ParkCheck
+          javac -d /tmp/check app/src/main/java/xyz/ox1de/cardash/{Backup,Palette}.java tools/BackupCheck.java
+          java -cp /tmp/check xyz.ox1de.cardash.BackupCheck
+          javac -d /tmp/check app/src/main/java/xyz/ox1de/cardash/{Spring,Beat}.java tools/MotionCheck.java
+          java -cp /tmp/check xyz.ox1de.cardash.MotionCheck
+
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'

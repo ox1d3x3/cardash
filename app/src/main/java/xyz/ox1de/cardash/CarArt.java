@@ -80,7 +80,13 @@ final class CarArt {
             new float[]{120.4f, 158.7f, 179.6f, 158.7f, 179.6f, 174.4f, 120.4f, 174.4f});
 
     /** Dark paint colours use the dark car as drawn; everything else the white one (tinted unless white / silver). */
-    static RearSpec rearFor(int color) { return luma(color) < 0.33f ? BLACK_REAR : WHITE_REAR; }
+    static RearSpec rearFor(int color) { return luma(color) < 0.33f && spread(color) < 40 ? BLACK_REAR : WHITE_REAR; }
+
+    /** How far from grey, 0 to 255: a deep red or blue is a tinted white car, not the black one. */
+    static int spread(int c) {
+        int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
+        return Math.max(r, Math.max(g, b)) - Math.min(r, Math.min(g, b));
+    }
 
     static float luma(int c) {
         return (0.299f * ((c >> 16) & 255) + 0.587f * ((c >> 8) & 255) + 0.114f * (c & 255)) / 255f;
@@ -101,6 +107,10 @@ final class CarArt {
         android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
         o.inScaled = false;
         o.inPreferredConfig = Bitmap.Config.ARGB_8888;
+        o.inJustDecodeBounds = true;
+        android.graphics.BitmapFactory.decodeResource(ctx.getResources(), res, o);
+        o.inJustDecodeBounds = false;
+        o.inSampleSize = o.outWidth >= w * 2 && o.outHeight >= h * 2 ? 2 : 1;      // half the memory where half the detail is plenty
         Bitmap src = android.graphics.BitmapFactory.decodeResource(ctx.getResources(), res, o);
         return scaleHQ(src, w, h);
     }
@@ -194,13 +204,13 @@ final class CarArt {
             Paint.FontMetrics fm = t.getFontMetrics();
             float base = cy - (fm.ascent + fm.descent) / 2f, top = base + fm.ascent * 0.72f;
             Paint shadow = new Paint(t);
-            shadow.setColor(0x99000000);
-            shadow.setMaskFilter(new BlurMaskFilter(Math.max(0.5f, 0.6f * s), BlurMaskFilter.Blur.NORMAL));
+            shadow.setColor(0x80000000);
+            shadow.setMaskFilter(new BlurMaskFilter(Math.max(0.5f, 0.35f * s), BlurMaskFilter.Blur.NORMAL));
             c.drawText(text, cx, base + 0.55f * s, shadow);
             Paint edge = new Paint(t);
             edge.setStyle(Paint.Style.STROKE);
-            edge.setStrokeWidth(Math.max(0.6f, 0.35f * s));
-            edge.setColor(0x73000000);
+            edge.setStrokeWidth(Math.max(1f, 0.55f * s));
+            edge.setColor(0xC8202630);
             c.drawText(text, cx, base, edge);
             t.setShader(new LinearGradient(0, top, 0, base, CHROME, CHROME_AT, Shader.TileMode.CLAMP));
             c.drawText(text, cx, base, t);

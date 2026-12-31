@@ -104,7 +104,8 @@ jobs:
         if: steps.ver.outputs.skip != 'true'
         run: |
           # The CHANGELOG.md section for this version ("## v2.4 ..." up to the next "## ").
-          V="${{ steps.ver.outputs.name }}"
+          # A beta uses the notes of the version it leads up to.
+          V="${{ steps.ver.outputs.name }}"; V="${V%%-beta*}"
           awk -v v="$V" '
             /^## / { if (on) exit; h=$2; sub(/^v/, "", h); if (h == v) { on=1; next } }
             on { print }

@@ -3,6 +3,8 @@
 
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- Trip log (off by default): keeps counting while maps or music is in front -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <!-- RAM optimiser: lets us ask Android to drop *cached* background apps (normal permission, no root) -->
@@ -17,19 +19,42 @@
     <!-- Rear view: the reversing camera wired into the head unit (asked only when you first use it) -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- Voice control: listens only after a tap on its key, which is off until the owner turns it on -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Music bars that follow the real sound (off until the owner turns it on; uses no microphone) -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <!-- Self-update from GitHub Releases (Android asks you to allow it once) -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- open the notification shade / quick settings from the shortcuts panel (normal permission) -->
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
+    <!-- Car data from an OBD-II plug you have paired (asked for on Android 12+, only when you look for one) -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- Tyre pressure (off by default): listen to Bluetooth valve caps, or a USB receiver -->
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
+    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
     <!-- Diagnostic logs (off by default) into Internal storage/cardash: "All files access" on Android 11+,
          the storage permission on Android 8-10. Only asked for if the owner switches logging on. -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
 
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
     <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
         </intent>
     </queries>
 
@@ -64,7 +89,15 @@
             </intent-filter>
         </activity>
 
-        <!-- Needed only so Android lets us read the active media session (AIMP etc). We never read notifications. -->
+        <!-- Needed only so Android lets us read the active media session (AIMP etc). Calls, messages and
+             turns reach the island only if the owner switches that on in Settings. -->
+        <!-- starts CarDash again after a backup is restored -->
+        <activity
+            android:name=".AgainActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:process=":again" />
+
         <service
             android:name=".MediaListener"
             android:exported="false"
@@ -75,6 +108,11 @@
             </intent-filter>
         </service>
 
+        <service
+            android:name=".TripService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
+
         <!-- self-update: installer results, and bringing the dashboard back after an update -->
         <receiver
             android:name=".InstallReceiver"
@@ -84,6 +122,15 @@
             android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- CarDash first when the unit starts, where the unit's own home screen pushes in -->
+        <receiver
+            android:name=".StartReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
 
@@ -111,5 +158,20 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/keys_service" />
         </service>
+        <!-- Invisible. Lets Android remember that CarDash may use the tyre receiver; on only while tyre pressure is -->
+        <activity
+            android:name=".TyrePlug"
+            android:enabled="false"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
+                android:resource="@xml/tyre_receiver" />
+        </activity>
     </application>
 </manifest>

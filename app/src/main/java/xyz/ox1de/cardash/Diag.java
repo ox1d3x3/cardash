@@ -163,7 +163,11 @@ final class Diag {
         h.postDelayed(flushR, FLUSH_EVERY);
         h.postDelayed(statsR, 5000);
         startLogcat(fullLogcat);
+        radios = new Radios(ctx, sp);
+        radios.start(h);
     }
+
+    private Radios radios;
 
     String lastLine;
 
@@ -221,6 +225,7 @@ final class Diag {
     void close() {
         h.removeCallbacksAndMessages(null);
         stopFrames();
+        if (radios != null) radios.stop();
         flush();
         try { if (out != null) out.close(); } catch (Exception ignored) { }
         out = null;
@@ -236,6 +241,9 @@ final class Diag {
         for (int i = KEEP_FILES; i < fs.length; i++) //noinspection ResultOfMethodCallIgnored
             fs[i].delete();
     }
+
+    /** Settings the log only says are there: passwords, places, addresses. */
+    static final String PRIVATE = " camPass camUid lat lon parked obdAddr ";
 
     void header(SharedPreferences sp) {
         StringBuilder b = new StringBuilder();
@@ -272,13 +280,14 @@ final class Diag {
                 .append(boot >= 0 && boot == last ? ", CarDash was closed and started again since this boot" : "").append('\n');
         if (lastLine != null) b.append("before     last line of the previous log: ").append(lastLine).append('\n');
         sp.edit().putInt("diagBoot", boot).apply();
+        b.append("home       ").append(First.home(ctx)).append('\n');
         b.append("storage    logs in ").append(dir.getAbsolutePath()).append('\n');
         b.append("settings   ");
         Map<String, ?> all = new TreeMap<>(sp.getAll());
         for (Map.Entry<String, ?> e : all.entrySet()) {
             String k = e.getKey();
             if (k.startsWith("mru") || k.startsWith("camLog") || k.startsWith("c:")) continue; // long / noisy
-            b.append(k).append('=').append(e.getValue()).append("  ");
+            b.append(k).append('=').append(PRIVATE.contains(" " + k + " ") ? "(set)" : e.getValue()).append("  ");
         }
         b.append("\n================================================================\n");
         synchronized (buf) { buf.insert(0, b); }
@@ -366,13 +375,15 @@ final class Diag {
         d.h.post(() -> d.startFrames(w));
     }
 
-    static void unwatchFrames() {
+    /** The screen that goes may already have been followed by the next one, whose frames still count. */
+    static void unwatchFrames(Window w) {
         Diag d = on;
-        if (d != null) d.h.post(d::stopFrames);
+        if (d != null) d.h.post(() -> { if (d.frameWindow == w) d.stopFrames(); });
     }
 
     void startFrames(Window w) {
-        if (frameL != null) return;
+        if (frameL != null && frameWindow == w) return;
+        stopFrames();
         frameWindow = w;
         frameL = (window, m, dropped) -> {
             long ns = m.getMetric(FrameMetrics.TOTAL_DURATION);

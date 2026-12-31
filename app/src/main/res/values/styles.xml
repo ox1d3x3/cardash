@@ -1,17 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg">#FF000000</color>
-    <color name="card">#FF181B21</color>
-    <color name="card_hi">#FF23272E</color>
-    <color name="line">#FF343A43</color>
-    <color name="text">#FFFFFFFF</color>
-    <color name="text2">#FFAAB1BB</color>
-    <color name="text3">#FF747B86</color>
-    <color name="accent">#FF4F82FF</color>
+    <color name="bg">#FF111A2C</color>
+    <color name="card">#FF1D2840</color>
+    <color name="card_hi">#FF243150</color>
+    <color name="line">#FF2E3B58</color>
+    <color name="text">#FFF2F5FA</color>
+    <color name="text2">#FFAAB5C9</color>
+    <color name="text3">#FF8E9BB3</color>
+    <color name="accent">#FF8CC8FF</color>
 
     <string name="app_name">CarDash</string>
     <string name="keys_label">CarDash buttons (Back, Recent apps…)</string>
-    <string name="keys_desc">Lets the Back and Recent apps buttons on the CarDash dock, and the shortcuts panel (notifications, quick settings, screenshot, split screen, lock, power menu), press Android\'s own keys. CarDash does not read the screen or anything you type, and does not watch other apps.</string>
+    <string name="keys_desc">Lets the Back and Recent apps buttons on the CarDash dock, and the shortcuts panel (notifications, quick settings, screenshot, split screen, lock, power menu), press Android\'s own keys. If you teach CarDash your steering wheel buttons and let them work in other apps, it is also told which hardware button is pressed: it acts on the ones you taught, and passes on all others without keeping them. CarDash does not read the screen or anything you type, and does not watch other apps.</string>
 
     <style name="Theme.CarDash" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/bg</item>
@@ -21,6 +21,7 @@
         <item name="android:navigationBarColor">@color/bg</item>
         <item name="android:windowShowWallpaper">false</item>
         <item name="android:windowNoTitle">true</item>
+        <item name="android:fontFamily">@font/ui</item>
         <item name="android:windowAnimationStyle">@null</item>
         <!-- show the dark background instantly on cold start instead of a blank frame -->
         <item name="android:windowDisablePreview">false</item>
@@ -29,10 +30,12 @@
     <style name="Dialog" parent="@android:style/Theme.Material.Dialog.Alert">
         <item name="android:colorAccent">@color/accent</item>
         <item name="android:windowBackground">@drawable/bg_dialog</item>
+        <item name="android:fontFamily">@font/ui</item>
     </style>
 
     <style name="DialogLight" parent="@android:style/Theme.Material.Light.Dialog.Alert">
-        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:colorAccent">#FF1763C7</item>
         <item name="android:windowBackground">@drawable/bg_dialog_light</item>
+        <item name="android:fontFamily">@font/ui</item>
     </style>
 </resources>

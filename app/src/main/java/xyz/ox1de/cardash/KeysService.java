@@ -1,10 +1,12 @@
 package xyz.ox1de.cardash;
 
 import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.AccessibilityServiceInfo;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.provider.Settings;
+import android.view.KeyEvent;
 import android.view.accessibility.AccessibilityEvent;
 
 /**
@@ -12,14 +14,16 @@ import android.view.accessibility.AccessibilityEvent;
  * own keys (back, recents, notifications, quick settings, screenshot, split screen, lock, power
  * menu). Android only allows that through an accessibility service the owner switches on once.
  *
- * It does nothing else: it listens to no other app (events are limited to CarDash's own package and
- * one rare event type), never reads window content, and costs nothing while idle.
+ * It listens to no other app (events are limited to CarDash's own package and one rare event type), never
+ * reads window content, and costs nothing while idle. Only if the owner lets taught steering wheel buttons
+ * work in other apps does Android show it hardware button presses: taught ones are used, the rest go on
+ * their way unread.
  */
 public class KeysService extends AccessibilityService {
 
     static volatile KeysService live;
 
-    @Override protected void onServiceConnected() { live = this; }
+    @Override protected void onServiceConnected() { live = this; First.hook(this); watchKeys(getSharedPreferences("cardash", MODE_PRIVATE).getBoolean("keysEverywhere", false)); }
 
     @Override public boolean onUnbind(Intent i) { live = null; return super.onUnbind(i); }
 
@@ -28,6 +32,21 @@ public class KeysService extends AccessibilityService {
     @Override public void onAccessibilityEvent(AccessibilityEvent e) { }
 
     @Override public void onInterrupt() { }
+
+    @Override protected boolean onKeyEvent(KeyEvent e) {
+        MainActivity m = MainActivity.live;
+        return m != null && !m.resumed && m.wheel(e);        // in front, the dashboard gets the key itself
+    }
+
+    static void watchKeys(boolean on) {
+        KeysService s = live;
+        AccessibilityServiceInfo i = s == null ? null : s.getServiceInfo();
+        if (i == null) return;
+        int f = on ? i.flags | AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS : i.flags & ~AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS;
+        if (f == i.flags) return;
+        i.flags = f;
+        s.setServiceInfo(i);
+    }
 
     /** @return false if the service isn't switched on (or Android refused the action). */
     static boolean press(int action) {

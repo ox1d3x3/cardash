@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@android:id/background" android:gravity="center_vertical|fill_horizontal">
+        <shape><size android:height="8dp" /><corners android:radius="4dp" /><solid android:color="#FFFFFFFF" /></shape>
+    </item>
+    <item android:id="@android:id/progress" android:gravity="center_vertical|fill_horizontal">
+        <scale android:scaleWidth="100%" android:scaleGravity="start|center_vertical"
+            android:useIntrinsicSizeAsMinimum="true">
+            <shape><size android:width="8dp" android:height="8dp" /><corners android:radius="4dp" /><solid android:color="#FFFFFFFF" /></shape>
+        </scale>
+    </item>
+</layer-list>
