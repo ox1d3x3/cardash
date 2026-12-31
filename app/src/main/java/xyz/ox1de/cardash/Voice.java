@@ -11,7 +11,7 @@ final class Voice {
 
     static final int NOTHING = 0, PLAY = 1, PAUSE = 2, NEXT = 3, PREVIOUS = 4, PLAY_THIS = 5, LOUDER = 6, SOFTER = 7, VOLUME = 8, MUTE = 9,
             GO = 10, CALL = 11, OPEN = 12, HOME = 13, SAVER = 14, READ = 15, TIME = 16, SPEED = 17, FUEL = 18, DOORS = 19, FAULTS = 20, TRIP = 21,
-            CAMERA = 22, SETTINGS = 23, APPS = 24, STOP = 25, LAYOUT = 26, WEATHER = 27, LIMIT = 28, TYRES = 29, LINK = 30, PARKED = 31;
+            CAMERA = 22, SETTINGS = 23, APPS = 24, STOP = 25, LAYOUT = 26, WEATHER = 27, LIMIT = 28, TYRES = 29, LINK = 30, PARKED = 31, SPORT = 32;
 
     static final class Order {
         final int what;
@@ -75,6 +75,7 @@ final class Voice {
 
         if (s.matches("(go |take me )?(back )?(to )?(the )?(home|home screen|dashboard)|(show|open) (me )?(the )?(home screen|dashboard)")) return new Order(HOME, null);
         if (s.matches("(start |show |turn on )?(the )?screen ?saver")) return new Order(SAVER, null);
+        if (s.matches("(open |show |start |switch to )?(me )?(the )?sport(s)?( look| mode| view)?")) return new Order(SPORT, null);
         if (s.matches("(open |show |start )?(me )?(the )?(dash ?cam|cameras?|dash camera)")) return new Order(CAMERA, null);
         if (s.matches("(open |show )?(me )?(the |all )?(my )?apps")) return new Order(APPS, null);
         if (s.matches("(open |show )?(the )?settings")) return new Order(SETTINGS, null);

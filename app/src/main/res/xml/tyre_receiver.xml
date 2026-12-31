@@ -1,8 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The USB-to-serial chip in the common tyre sensor receivers (1a86:7523, :7522, :5523 and 4348:5523) -->
+<!-- The USB-to-serial chips in tyre sensor receivers (the first four) and in OBD-II cables: CH340, FTDI, CP210x, PL2303 and two without one -->
 <resources>
     <usb-device vendor-id="6790" product-id="29987" />
     <usb-device vendor-id="6790" product-id="29986" />
     <usb-device vendor-id="6790" product-id="21795" />
     <usb-device vendor-id="17224" product-id="21795" />
+    <usb-device vendor-id="6790" product-id="21971" />
+    <usb-device vendor-id="6790" product-id="21972" />
+    <usb-device vendor-id="1027" product-id="24577" />
+    <usb-device vendor-id="1027" product-id="24597" />
+    <usb-device vendor-id="4292" product-id="60000" />
+    <usb-device vendor-id="1659" product-id="8963" />
+    <usb-device vendor-id="1659" product-id="9123" />
+    <usb-device vendor-id="1240" product-id="10" />
+    <usb-device vendor-id="1155" product-id="22336" />
 </resources>

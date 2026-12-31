@@ -97,7 +97,7 @@ final class Radios extends BroadcastReceiver {
             b.append(i == 0 ? ", parts " : " ").append(f.getInterfaceClass()).append('/').append(f.getInterfaceSubclass()).append('/').append(f.getInterfaceProtocol());
             radio |= bluetooth(f.getInterfaceClass(), f.getInterfaceSubclass(), f.getInterfaceProtocol());
         }
-        return b + (radio ? " (a Bluetooth adaptor)" : TyreFeed.fits(d) ? " (USB to serial)" : "");
+        return b + (radio ? " (a Bluetooth adaptor)" : UsbLine.kind(d.getVendorId(), d.getProductId()) != 0 ? " (USB to serial)" : "");
     }
 
     static boolean bluetooth(int cls, int sub, int proto) { return cls == 0xE0 && sub == 1 && proto == 1; }

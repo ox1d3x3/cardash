@@ -58,8 +58,8 @@ libraries, an APK of about 0.7 MB, and zero frames drawn when nothing changes.
 | **The island, opened**: a player in the colours of the album | **A door is open**: the song moves aside into a drop |
 | <img src="docs/images/cards-left.webp" alt="The same dashboard with cards and apps on the left" width="430"> | <img src="docs/images/your-dashboard.webp" alt="Your dashboard page: a picture to drag cards in, and a switch for each card" width="430"> |
 | **The other way round**: cards and apps on the left | **Your dashboard**: drag the cards where you want them |
-| <img src="docs/images/top-down-night.webp" alt="The car seen from above at night" width="430"> | <img src="docs/images/car-data.webp" alt="Car data page with live values" width="430"> |
-| **From above** | **Car data**: found automatically |
+| <img src="docs/images/sport.webp" alt="Sport look: ring of lights for the engine speed, stopwatch and engine gauges" width="430"> | <img src="docs/images/top-down-night.webp" alt="The car seen from above at night" width="430"> |
+| **Sport look**: engine gauges and a 0–100 stopwatch | **From above** |
 
 <sub>Screenshots are rendered previews of the 1280×720 layout.</sub>
 
@@ -68,7 +68,7 @@ libraries, an APK of about 0.7 MB, and zero frames drawn when nothing changes.
 - **The island**: one place at the top for the clock, the song, the volume, open doors and, if you
   allow it, calls, messages and turns. It moves like liquid, its music bars dance, and you can
   swipe it: sideways to skip, down to open, up to fold.
-- **Car data** from a CAN box or an OBD-II Bluetooth plug, for any car: CarDash looks for it and
+- **Car data** from a CAN box or an OBD-II plug (Bluetooth or USB cable), for any car: CarDash looks for it and
   works out the type by itself. See [Car data](#car-data).
 - **Trips and car care**: distance, time and fuel cost of each drive, service reminders, and a code that
   puts the parked car's place on your phone.
@@ -93,6 +93,9 @@ libraries, an APK of about 0.7 MB, and zero frames drawn when nothing changes.
   newer, apps can only be opened this way while the dashboard is in front.
 - **Voice control**: tap the microphone and say "play music", "take me to the airport" or "is a door open?".
   Off by default. It needs a speech service on the unit, and that service may use the internet.
+- **Sport look**: engine speed on a ring of lights, throttle, engine load and temperature, and a stopwatch from
+  0 to 100 km/h (or 60 mph) that starts and stops by itself. Open it by voice, by a tap on the car, or from
+  *Settings → Driving*.
 - **Performance page**: CarDash rates the head unit, picks settings it can hold, and warns you before
   you turn on something heavy.
 - **Live car on the road**: a glossy car that drives with your GPS speed, in a **top-down** or
@@ -127,7 +130,7 @@ libraries, an APK of about 0.7 MB, and zero frames drawn when nothing changes.
 | Android | 8.0 (API 26) or newer. Tested on an MT6580 head unit (Android 8.1, quad Cortex-A7, Mali-400). |
 | Screen | Any, from 800×480 to 4K, wide or upright. Sizes come from the real dots, so it stays crisp. |
 | Memory | Runs comfortably on 2 GB RAM units. Stronger units get fuller movement by themselves. |
-| Sensors | GPS for speed. Car data is optional: a CAN box or an OBD-II Bluetooth plug. |
+| Sensors | GPS for speed. Car data is optional: a CAN box or an OBD-II plug, over Bluetooth or a USB cable. |
 | Optional | Root (for Deep-mode RAM cleaning and silent updates); a DDPAI dash cam. |
 
 ## Installation
@@ -373,7 +376,8 @@ updates itself, so there is nothing to copy over by USB after the first install.
 1. **A CAN box** wired to the head unit. CarDash listens on the unit's serial ports, recognises the
    three frame formats these boxes commonly use, and picks a matching box type. It only listens: it
    never sends anything to the box or the car. Some units allow this only with root.
-2. **An OBD-II Bluetooth plug** (ELM327 type) that you have paired in Android's Bluetooth settings.
+2. **An OBD-II plug** (ELM327 type), on a USB cable or paired in Android's Bluetooth settings. A cable keeps
+   Bluetooth free for your phone. Cables with a CH340, CH9102, FTDI, CP210x or PL2303 chip work, which is nearly all.
    Standard readings such as engine speed, coolant, battery and, on many cars, fuel work on any OBD-II
    car. CarDash reads the make from the car and then listens for that make's door messages.
 
@@ -618,6 +622,8 @@ app/src/main/java/xyz/ox1de/cardash/
 ├── Spring.java, Beat.java, BeatView.java   its movement and the music bars
 ├── Sound.java            how loud the music is right now, if you allow it
 ├── Unit.java             rates the head unit and what each feature costs
+├── UsbLine.java          speaks to the chip in an OBD-II plug's USB cable
+├── Sport.java, SportView.java   the sport look and its stopwatch
 ├── CarLink.java          finds and reads a CAN box or OBD-II plug
 ├── TripLog.java, TripService.java, Qr.java   trips, fuel, service reminders, parking code
 ├── Health.java           fault codes in plain words, heat and battery watch
@@ -672,6 +678,7 @@ tools/
 ├── TyresCheck.java       checks for the tyre sensors (run by CI)
 ├── LimitsCheck.java      checks for the speed limits (run by CI)
 ├── limits.py             makes the speed limit files from open map data
+├── SportCheck.java       checks for the stopwatch (run by CI)
 ├── MotionCheck.java      checks for the island's movement (run by CI)
 ├── BackupCheck.java      checks for backups and colour themes (run by CI)
 ├── TripLogCheck.java     checks for the trip log (run by CI)

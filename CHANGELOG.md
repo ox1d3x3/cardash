@@ -3,6 +3,17 @@
 All notable changes to CarDash. Versions follow `MAJOR.MINOR[.PATCH]`; pre-releases are tagged
 `vX.Y-betaN`. Each `## vX.Y` section below becomes the notes of the matching GitHub release.
 
+## v4.18 — 2026-12-31
+
+### Added
+- **OBD-II plug on a USB cable**: plug it into the head unit and choose *Settings → Driving → Car data → Find it for me*. It
+  doesn't use Bluetooth, so it can't get in the way of your phone. Works with CH340, CH9102, FTDI, CP210x and PL2303
+  cables; CarDash finds the right speed by itself. Tick "always" when Android asks, and it won't ask again.
+- **Sport look** (*Settings → Driving*): engine speed on a ring of lights that turns red, throttle, engine load, engine
+  temperature with a warning while it is cold, and a stopwatch from 0 to 100 km/h (or 60 mph) that starts and stops by
+  itself and keeps your best time. While it is open the plug is asked many times a second instead of every ten seconds.
+  Say "sport mode", or let a tap on the car open it (*Your dashboard → A tap on the car*).
+
 ## v4.17 — 2026-12-31
 
 ### Added
