@@ -74,6 +74,12 @@ final class First {
     /** Is CarDash the home screen Android has on record? */
     static boolean isHome(Context c) { return c.getPackageName().equals(home(c)); }
 
+    /** As the home screen, if it is that: started by name, Android would open a second one beside it. */
+    static Intent toFront(Context c) {
+        Intent i = isHome(c) ? new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME) : new Intent(c, MainActivity.class);
+        return i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+    }
+
     static String home(Context c) {
         try {
             ResolveInfo r = c.getPackageManager().resolveActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY);
@@ -126,7 +132,7 @@ final class First {
             boolean go = r.go(MainActivity.inFront, front, homes, front == null && homeNewer());
             if (!go) return;
             Diag.log("first", (front == null ? "another home screen" : front) + " came up, dashboard back in front");
-            ctx.startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setClass(ctx, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            ctx.startActivity(toFront(ctx));
         } catch (RuntimeException e) {
             Diag.log("first", "can't: " + e);              // newer Androids may not let an app come forward by itself
         }

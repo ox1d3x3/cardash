@@ -270,7 +270,14 @@ public class MainActivity extends Activity {
         island.enabled = sp.getBoolean("island", true);
         unit = new Unit(this);
         pages = new Pages(this);
+        // Android keeps a CarDash opened by its icon apart from the one that is the home screen. Two would fight over
+        // the plug, the camera and the sound, so the earlier one goes
+        MainActivity before = live;
         live = this;
+        if (before != null && before != this) {
+            before.car.stop();
+            if (!before.isFinishing()) { Diag.log("life", "an earlier dashboard was still there: closed"); before.finishAndRemoveTask(); }
+        }
         car = new CarLink(this, sp, ui, () -> { tyreFeed.fromCar(car.values); renderCar(); watchCar(); });
         wheelKeys = Keys.load(sp.getString("wheelKeys", null));
         greetBox = findViewById(R.id.greet);
@@ -2937,7 +2944,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void comeBack() { startSafe(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+    private void comeBack() { startSafe(First.toFront(this)); }
 
     // ---- voice control: a tap, one sentence, done. The unit's own speech service does the listening.
 

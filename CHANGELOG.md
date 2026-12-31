@@ -3,6 +3,14 @@
 All notable changes to CarDash. Versions follow `MAJOR.MINOR[.PATCH]`; pre-releases are tagged
 `vX.Y-betaN`. Each `## vX.Y` section below becomes the notes of the matching GitHub release.
 
+## v4.15 — 2026-12-31
+
+### Fixed
+- **Car data stuck on "Waiting for your car / Off"** (since v4.13). Android can keep two CarDash dashboards: one opened
+  by its icon and one that is the home screen. The hidden one held on to the OBD-II plug, so the one on screen never got
+  it. A new dashboard now closes the earlier one and takes the plug over. This also ends a cause of dropped connections.
+- After an update, and at *First when the car starts*, CarDash comes back as the home screen instead of as a second one.
+
 ## v4.14 — 2026-12-31
 
 ### Added

@@ -78,7 +78,13 @@ final class CarLink {
 
     // ------------------------------------------------------------------ life cycle (UI thread)
 
+    private static CarLink active;           // the one that has the plug: there is only one car
+
     void start() {
+        if (active != this) {
+            if (active != null) active.stop();
+            active = this;
+        }
         Worker w = worker;
         if (w != null) {                     // the plug stayed connected while another app was in front
             resting = false;
@@ -675,6 +681,7 @@ final class CarLink {
         }
 
         @Override void work() throws Exception {
+            if (PLUG.isLocked()) tell("Waiting for the last connection to close");
             PLUG.lockInterruptibly();
             try { hold(); } finally { PLUG.unlock(); }
         }
