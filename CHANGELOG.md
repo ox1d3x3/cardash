@@ -3,6 +3,15 @@
 All notable changes to CarDash. Versions follow `MAJOR.MINOR[.PATCH]`; pre-releases are tagged
 `vX.Y-betaN`. Each `## vX.Y` section below becomes the notes of the matching GitHub release.
 
+## v4.14 — 2026-12-31
+
+### Added
+- **Diagnostic log**: notes when a phone or the OBD-II plug connects and drops on Bluetooth, and which kinds of USB
+  devices are plugged in. This shows whether a unit can keep both connected. No names or addresses are written.
+
+### Changed
+- The log no longer contains the dash cam password, your last position, where you parked, or the plug's address.
+
 ## v4.13 — 2026-12-31
 
 ### Fixed

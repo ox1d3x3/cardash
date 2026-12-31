@@ -163,7 +163,11 @@ final class Diag {
         h.postDelayed(flushR, FLUSH_EVERY);
         h.postDelayed(statsR, 5000);
         startLogcat(fullLogcat);
+        radios = new Radios(ctx, sp);
+        radios.start(h);
     }
+
+    private Radios radios;
 
     String lastLine;
 
@@ -221,6 +225,7 @@ final class Diag {
     void close() {
         h.removeCallbacksAndMessages(null);
         stopFrames();
+        if (radios != null) radios.stop();
         flush();
         try { if (out != null) out.close(); } catch (Exception ignored) { }
         out = null;
@@ -236,6 +241,9 @@ final class Diag {
         for (int i = KEEP_FILES; i < fs.length; i++) //noinspection ResultOfMethodCallIgnored
             fs[i].delete();
     }
+
+    /** Settings the log only says are there: passwords, places, addresses. */
+    static final String PRIVATE = " camPass camUid lat lon parked obdAddr ";
 
     void header(SharedPreferences sp) {
         StringBuilder b = new StringBuilder();
@@ -278,7 +286,7 @@ final class Diag {
         for (Map.Entry<String, ?> e : all.entrySet()) {
             String k = e.getKey();
             if (k.startsWith("mru") || k.startsWith("camLog") || k.startsWith("c:")) continue; // long / noisy
-            b.append(k).append('=').append(e.getValue()).append("  ");
+            b.append(k).append('=').append(PRIVATE.contains(" " + k + " ") ? "(set)" : e.getValue()).append("  ");
         }
         b.append("\n================================================================\n");
         synchronized (buf) { buf.insert(0, b); }
