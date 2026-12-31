@@ -11,11 +11,20 @@ final class Look {
     final boolean light;
     final int bg, card, cardHi, line, text, text2, text3, accent, slot, ripple, drawer, alert, warn, carAuto, track;
 
-    static final Look DARK = new Look(false);
-    static final Look LIGHT = new Look(true);
+    private static final Look[] ALL = new Look[Palette.NAMES.length * 2];
 
-    private Look(boolean l) {
+    /** One of the colour themes, by day or by night. Always the same object for the same answer. */
+    static Look of(int theme, boolean l) {
+        int t = theme < 0 || theme >= Palette.NAMES.length ? 0 : theme, i = t * 2 + (l ? 1 : 0);
+        return ALL[i] == null ? ALL[i] = new Look(t, l) : ALL[i];
+    }
+
+    final int theme;
+
+    private Look(int t, boolean l) {
+        theme = t;
         light = l;
+        int bg, card, cardHi, line, text, text2, text3, accent, slot, drawer, track;    // in deep blue; turned below
         // Night: deep blue ground with clearly lifted cards, not black, so the panel's edges don't show.
         // Day: pale blue ground, white cards, near-black text. Checked for contrast on both.
         if (!l) {
@@ -31,6 +40,17 @@ final class Look {
             alert = 0xFFC4262E; warn = 0xFF9A5200; carAuto = 0xFF393D44;   // black car on light (charcoal so the glass stays readable)
             track = 0xFFCBD6E4; accent = 0xFF1763C7;
         }
+        this.bg = Palette.ground(t, bg);
+        this.card = Palette.ground(t, card);
+        this.cardHi = Palette.ground(t, cardHi);
+        this.line = Palette.ground(t, line);
+        this.text = Palette.ground(t, text);
+        this.text2 = Palette.ground(t, text2);
+        this.text3 = Palette.ground(t, text3);
+        this.slot = Palette.ground(t, slot);
+        this.drawer = Palette.ground(t, drawer);
+        this.track = Palette.ground(t, track);
+        this.accent = Palette.accent(t, accent);
     }
 
     ColorStateList csl(int c) { return ColorStateList.valueOf(c); }

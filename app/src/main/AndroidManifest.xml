@@ -83,6 +83,13 @@
 
         <!-- Needed only so Android lets us read the active media session (AIMP etc). Calls, messages and
              turns reach the island only if the owner switches that on in Settings. -->
+        <!-- starts CarDash again after a backup is restored -->
+        <activity
+            android:name=".AgainActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:process=":again" />
+
         <service
             android:name=".MediaListener"
             android:exported="false"

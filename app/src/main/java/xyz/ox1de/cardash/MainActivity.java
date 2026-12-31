@@ -83,8 +83,10 @@ public class MainActivity extends Activity {
     static final int SLOTS = 6;
 
     // index 0 = Auto: white car on the dark theme, black car on the light theme
-    static final String[] CAR_COLOR_NAMES = {"Auto (white at night, black by day)", "White", "Silver", "Grey", "Black", "Red", "Blue", "Teal", "Orange", "Beige"};
-    static final int[] CAR_COLORS = {0, 0xFFF4F5F7, 0xFFC4C8CE, 0xFF70757D, 0xFF2C2F35, 0xFFC2242C, 0xFF2E5BB8, 0xFF1E8C93, 0xFFE0702A, 0xFFCBB896};
+    static final String[] CAR_COLOR_NAMES = {"Auto (white at night, black by day)", "White", "Silver", "Grey", "Black", "Red", "Blue", "Teal", "Orange", "Beige",
+            "Champagne", "Bronze", "Yellow", "Burgundy", "Midnight", "Sky", "Forest", "Purple"};
+    static final int[] CAR_COLORS = {0, 0xFFF4F5F7, 0xFFC4C8CE, 0xFF70757D, 0xFF2C2F35, 0xFFC2242C, 0xFF2E5BB8, 0xFF1E8C93, 0xFFE0702A, 0xFFCBB896,
+            0xFFD9CBA8, 0xFF8A6242, 0xFFE8B923, 0xFF8E2036, 0xFF27437E, 0xFF6FA8D6, 0xFF2C6B4A, 0xFF6E48A3};
     static final String[] CAR_STYLE_NAMES = {"Hatchback", "Sedan"};
     static final String[] THEME_NAMES = {"Auto: light 5 am – 6 pm", "Auto: real sunrise / sunset (GPS)", "Always dark", "Always light"};
     static final int[] ALERTS = {0, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130};
@@ -250,6 +252,11 @@ public class MainActivity extends Activity {
         mainView = findViewById(R.id.main);
         findViewById(R.id.root).setOnApplyWindowInsetsListener((v, in) -> { applyInsets(in); return in; });
         carBox = findViewById(R.id.carBox);
+        wallIv = new ImageView(this);
+        wallIv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        wallIv.setAlpha(0f);
+        wallIv.setVisibility(View.GONE);
+        ((ViewGroup) carBox.getParent()).addView(wallIv, 1, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         statusBox = findViewById(R.id.status);
         dateBox = findViewById(R.id.dateBox);
         carCard = findViewById(R.id.carCard);
@@ -1030,6 +1037,7 @@ public class MainActivity extends Activity {
                 if (!"GPS is off".contentEquals(gpsTv.getText())) setT(gpsTv, "Looking for GPS");
                 renderSpeed(-1);
             }
+            if (!wallKey.isEmpty()) wallCheck();
             ui.postDelayed(this, 3000);
         }
     };
@@ -1094,6 +1102,7 @@ public class MainActivity extends Activity {
 
     void renderSpeed(float ms) {
         lastSpeed = ms;
+        if (wallOn && ms >= 2f) wallCheck();
         drive.setSpeed(ms > 0 && !roadMoves() ? 0 : ms);
         updateCamInfo();
         if (ms < 0) {
@@ -1767,7 +1776,7 @@ public class MainActivity extends Activity {
 
     /** The road scene animates only while it can actually be seen. */
     void syncDriveActive() {
-        drive.setActive(resumed && !saverOn && !drawerOpen && !camOpen && !pages.isOpen());
+        drive.setActive(resumed && !wallOn && !saverOn && !drawerOpen && !camOpen && !pages.isOpen());
     }
 
     boolean installed(String pkg) {
@@ -2285,19 +2294,85 @@ public class MainActivity extends Activity {
     int carColorIndex() {
         int c = sp.getInt("carColor", 0);
         for (int i = 0; i < CAR_COLORS.length; i++) if (CAR_COLORS[i] == c) return i;
-        return 0;
+        return -1;                             // a colour the owner mixed
     }
 
-    void pickCarColor() {
-        new AlertDialog.Builder(this, dlg())
-                .setTitle("Car colour")
-                .setSingleChoiceItems(CAR_COLOR_NAMES, carColorIndex(), (d, w) -> {
-                    sp.edit().putInt("carColor", CAR_COLORS[w]).apply();
-                    applyCar();
-                    d.dismiss();
-                })
-                .show();
+    // ------------------------------------------------------------------ wallpaper
+
+    static final int REQ_WALL = 45, REQ_SAVE = 46, REQ_LOAD = 47;
+    static final long WALL_AFTER_MS = 60_000;
+    ImageView wallIv;
+    boolean wallOn;                // the wallpaper is what shows, not the road
+    String wallKey = "";           // what the picture in wallIv was made for
+    long movedLast = Long.MIN_VALUE;
+
+    int wall() { int w = sp.getInt("wall", 0); return w < 0 || w > Wall.OWN || w == Wall.OWN && !Wall.file(this).exists() ? 0 : w; }
+
+    /** Paints the chosen wallpaper if what it depends on changed: which one, the colours, the screen. */
+    void applyWall() {
+        View all = findViewById(R.id.main);
+        final int which = wall(), w = all.getWidth(), h = all.getHeight();
+        if (which == Wall.OFF || w == 0) { wallKey = ""; wallCheck(); return; }
+        final Look L = look;
+        final String key = which + " " + L.theme + L.light + " " + w + "x" + h + (which == Wall.OWN ? " " + Wall.file(this).lastModified() : "");
+        if (key.equals(wallKey)) { wallCheck(); return; }
+        wallKey = key;
+        bg.execute(() -> {
+            final Bitmap b = Wall.make(this, which, L, w, h);
+            ui.post(() -> {
+                if (!key.equals(wallKey) || isDestroyed()) return;
+                if (b == null) wallKey = "";
+                wallIv.setImageBitmap(b);
+                wallCheck();
+            });
+        });
     }
+
+    /** The wallpaper shows once the car has stood for a minute; the road is back as soon as it moves. */
+    void wallCheck() {
+        if (wallIv == null) return;
+        long now = SystemClock.elapsedRealtime();
+        if (lastSpeed >= 2f && now - lastFix < 5000) movedLast = now;
+        boolean parked = movedLast == Long.MIN_VALUE || now - movedLast > WALL_AFTER_MS;
+        boolean want = !wallKey.isEmpty() && wallIv.getDrawable() != null && (parked || sp.getBoolean("wallDrive", false));
+        if (want == wallOn) { if (wallKey.isEmpty() && wallIv.getVisibility() != View.VISIBLE) wallIv.setImageDrawable(null); return; }
+        wallOn = want;
+        wallIv.animate().cancel();
+        carBox.setVisibility(View.VISIBLE);
+        if (want) wallIv.setVisibility(View.VISIBLE);
+        Runnable done = () -> {
+            if (wallOn) carBox.setVisibility(View.INVISIBLE);          // under the picture: nothing there to draw
+            else { wallIv.setVisibility(View.GONE); if (wallKey.isEmpty()) wallIv.setImageDrawable(null); }
+        };
+        syncDriveActive();
+        if (resumed) wallIv.animate().alpha(want ? 1f : 0f).setDuration(want ? 900 : 350).withEndAction(done).start();
+        else { wallIv.setAlpha(want ? 1f : 0f); done.run(); }
+    }
+
+    void setWall(int w) {
+        if (w == Wall.OWN && !Wall.file(this).exists()) { pickFile("image/*", REQ_WALL); return; }
+        sp.edit().putInt("wall", w).apply();
+        applyWall();
+    }
+
+    /** Android's file picker, for a picture or a backup. */
+    void pickFile(String type, int req) {
+        for (String act : new String[]{Intent.ACTION_OPEN_DOCUMENT, Intent.ACTION_GET_CONTENT})
+            try { startActivityForResult(new Intent(act).addCategory(Intent.CATEGORY_OPENABLE).setType(type), req); return; } catch (Exception ignored) { }
+        if (req == REQ_LOAD) { backups.found(); return; }
+        new AlertDialog.Builder(this, dlg()).setTitle("No file picker")
+                .setMessage("This head unit has no app for choosing a file. Install a file manager or a gallery app, and try again.")
+                .setPositiveButton("OK", null).show();
+    }
+
+    void onWallPicked(Uri uri) {
+        bg.execute(() -> {
+            final String err = Wall.take(this, uri);
+            ui.post(() -> { if (err != null) toast(err); else setWall(Wall.OWN); });
+        });
+    }
+
+    final Backups backups = new Backups(this);
 
     int carStyle() { return sp.getInt("carStyle", CarArt.HATCH) == CarArt.SEDAN ? CarArt.SEDAN : CarArt.HATCH; }
 
@@ -3566,7 +3641,10 @@ public class MainActivity extends Activity {
         return c == 0 ? look.carAuto : c;
     }
 
-    int dlg() { return look != null && look.light ? R.style.DialogLight : R.style.Dialog; }
+    static final int[] DIALOGS = {R.style.Dialog, R.style.DialogLight, R.style.Dialog1, R.style.DialogLight1, R.style.Dialog2, R.style.DialogLight2,
+            R.style.Dialog3, R.style.DialogLight3, R.style.Dialog4, R.style.DialogLight4, R.style.Dialog5, R.style.DialogLight5};
+
+    int dlg() { return look == null ? R.style.Dialog : DIALOGS[look.theme * 2 + (look.light ? 1 : 0)]; }
 
     /** Night = 6 pm to 5 am, or real sunset to sunrise when that mode is on and a location is known. */
     boolean isNight() {
@@ -3604,7 +3682,7 @@ public class MainActivity extends Activity {
         drive.setNight(night);
         int mode = themeMode();
         boolean light = mode == 3 || (mode < 2 && !night);
-        Look want = light ? Look.LIGHT : Look.DARK;
+        Look want = Look.of(sp.getInt("colours", 0), light);
         if (want == look && !force) return;
         // cross-fade only while the dashboard is in use: right after the unit wakes up (or CarDash comes
         // back) the old picture is stale anyway, and a full-screen read-back then is just extra work
@@ -3733,6 +3811,7 @@ public class MainActivity extends Activity {
         volBar.setThumbTintList(L.csl(L.accent));
 
         applyCar();
+        applyWall();
         if (artBmp == null) setArt(null);
         renderSpeed(lastSpeed);
         applyMediaTint();
@@ -5007,6 +5086,12 @@ public class MainActivity extends Activity {
         super.onActivityResult(req, res, data);
         if (req == REQ_BADGE) {
             if (res == RESULT_OK && data != null && data.getData() != null) onBadgePicked(data.getData());
+            return;
+        }
+        if (req == REQ_WALL || req == REQ_SAVE || req == REQ_LOAD) {
+            Uri u = res == RESULT_OK && data != null ? data.getData() : null;
+            if (u == null) return;
+            if (req == REQ_WALL) onWallPicked(u); else if (req == REQ_SAVE) backups.save(u); else backups.load(u);
             return;
         }
         if (req != REQ_WIDGET_BIND && req != REQ_WIDGET_CONFIG) return;

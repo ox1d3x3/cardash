@@ -33,7 +33,7 @@ import java.util.Locale;
  */
 final class Pages {
 
-    static final int NONE = -1, SETTINGS = 0, PERF = 1, CAR = 2, RAW = 3, TRIPS = 4, CARE = 5, HEALTH = 6, RULES = 7, RULE = 8, VOICE = 9, BOARD = 10, WEATHER = 11, LIMITS = 12, TYRES = 13, KEYS = 14, PARK = 15, WEEKS = 16;
+    static final int NONE = -1, SETTINGS = 0, PERF = 1, CAR = 2, RAW = 3, TRIPS = 4, CARE = 5, HEALTH = 6, RULES = 7, RULE = 8, VOICE = 9, BOARD = 10, WEATHER = 11, LIMITS = 12, TYRES = 13, KEYS = 14, PARK = 15, WEEKS = 16, COLOURS = 17;
 
     final MainActivity a;
     final List<Integer> stack = new ArrayList<>();
@@ -145,7 +145,7 @@ final class Pages {
         b.setContentDescription(stack.size() > 1 ? "Back" : "Close");
         b.setOnClickListener(v -> back());
         head.addView(b, new LinearLayout.LayoutParams(k(66), k(66)));
-        TextView t = text(new String[]{"Settings", "Performance", "Car data", "Raw data", "Trips", "Car care", "Car health", "Routines", "Routine", "Voice control", "Your dashboard", "Weather", "Speed limits", "Tyre pressure", "Wheel buttons", "Parking", "Your driving"}[top()], 30, L.text, true);
+        TextView t = text(new String[]{"Settings", "Performance", "Car data", "Raw data", "Trips", "Car care", "Car health", "Routines", "Routine", "Voice control", "Your dashboard", "Weather", "Speed limits", "Tyre pressure", "Wheel buttons", "Parking", "Your driving", "Colours and wallpaper"}[top()], 30, L.text, true);
         t.setPadding(k(8), 0, 0, 0);
         head.addView(t);
         LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(MATCH, k(66));
@@ -158,8 +158,8 @@ final class Pages {
         bl.topMargin = k(10);
         root.addView(body, bl);
 
-        View left = top() == SETTINGS ? sections() : top() == PERF ? unitCard() : top() == TRIPS ? tripCard() : top() == CARE ? careCard() : top() == HEALTH ? healthCard() : top() == RULES ? rulesCard() : top() == RULE ? ruleCard() : top() == VOICE ? voiceCard() : top() == BOARD ? boardCard() : top() == WEATHER ? weatherCard() : top() == LIMITS ? limitsCard() : top() == TYRES ? tyreCard() : top() == KEYS ? keysCard() : top() == PARK ? parkCard() : top() == WEEKS ? weeksCard() : carCard();
-        LinearLayout.LayoutParams ll = a.port ? new LinearLayout.LayoutParams(MATCH, WRAP) : new LinearLayout.LayoutParams(k(top() == SETTINGS ? 300 : 420), MATCH);
+        View left = top() == SETTINGS ? sections() : top() == PERF ? unitCard() : top() == TRIPS ? tripCard() : top() == CARE ? careCard() : top() == HEALTH ? healthCard() : top() == RULES ? rulesCard() : top() == RULE ? ruleCard() : top() == VOICE ? voiceCard() : top() == BOARD ? boardCard() : top() == WEATHER ? weatherCard() : top() == LIMITS ? limitsCard() : top() == TYRES ? tyreCard() : top() == KEYS ? keysCard() : top() == PARK ? parkCard() : top() == WEEKS ? weeksCard() : top() == COLOURS ? coloursCard() : carCard();
+        LinearLayout.LayoutParams ll = a.port ? new LinearLayout.LayoutParams(MATCH, WRAP) : new LinearLayout.LayoutParams(k(top() == SETTINGS ? 300 : top() == COLOURS ? 500 : 420), MATCH);
         body.addView(left, ll);
         listScroll = new ScrollView(a);
         listScroll.setVerticalScrollBarEnabled(false);
@@ -188,6 +188,7 @@ final class Pages {
             case KEYS: keysRows(); break;
             case PARK: parkRows(); break;
             case WEEKS: weeksRows(); break;
+            case COLOURS: coloursRows(); break;
             default: rawRows(); break;
         }
         FrameLayout.LayoutParams fl = new FrameLayout.LayoutParams(MATCH, MATCH);
@@ -309,8 +310,8 @@ final class Pages {
         switch (section) {
             case 0:
                 row("Your dashboard", a.boards.size() == 1 ? "Choose and move the cards, change the speedometer" : a.board().name + ", one of " + a.boards.size(), () -> open(BOARD));
-                row("Theme", MainActivity.THEME_NAMES[a.themeMode()], a::pickTheme);
-                row("Car colour", MainActivity.CAR_COLOR_NAMES[a.carColorIndex()], a::pickCarColor);
+                row("Colours and wallpaper", Palette.NAMES[a.look.theme] + ", car " + carColour().toLowerCase(Locale.ROOT) + (a.wall() == 0 ? "" : ", " + Wall.NAMES[a.wall()].toLowerCase(Locale.ROOT)), () -> open(COLOURS));
+                row("Light or dark", MainActivity.THEME_NAMES[a.themeMode()], a::pickTheme);
                 row("Car style", a.carStyle() == CarArt.SEDAN ? "Sedan" : "Hatchback", a::pickCarStyle);
                 row("Car view", a.carView() == DriveView.REAR ? "Behind the car" : "From above", a::pickCarView);
                 row("Number plate", a.plateText().isEmpty() ? "Blank" : a.plateText(), a::pickPlate);
@@ -403,6 +404,7 @@ final class Pages {
             default:
                 row("Performance", "This unit: " + (a.unit.tier == Unit.LIGHT ? "light" : a.unit.tier == Unit.MIDDLE ? "middling" : "strong") + ". What runs, and what it costs", () -> open(PERF));
                 row("Memory cleaner", "Background apps, dock apps, deep clean", a::showOptimizer);
+                row("Backup and restore", "Everything you set up, in one file", a.backups::show);
                 row("Updates", a.updateSummary(), a::showUpdates);
                 row("Diagnostic logs", sp.getBoolean("diagOn", false) ? "Recording" : "Off", a::showDiag);
                 row("Android settings", null, () -> a.startSafe(new Intent(Settings.ACTION_SETTINGS)));
@@ -520,6 +522,164 @@ final class Pages {
                 .setNegativeButton("Keep it off", null)
                 .show();
     }
+
+    // ------------------------------------------------------------------ colours and wallpaper
+
+    private String carColour() { int i = a.carColorIndex(); return i < 0 ? "Your own mix" : i == 0 ? "Automatic" : MainActivity.CAR_COLOR_NAMES[i]; }
+
+    /** A round colour to tap, ringed when it is the chosen one. */
+    private View dot(int colour, int inner, boolean on, String name, int size, Runnable tap) {
+        Look L = a.look;
+        android.graphics.drawable.GradientDrawable ring = new android.graphics.drawable.GradientDrawable();
+        ring.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        ring.setStroke(k(3), on ? L.accent : 0);
+        android.graphics.drawable.GradientDrawable fill = new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR, new int[]{colour, colour, inner, inner});
+        fill.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        fill.setStroke(Math.max(1, k(1)), L.track);
+        android.graphics.drawable.LayerDrawable d = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{ring, fill});
+        int in = k(6);
+        d.setLayerInset(1, in, in, in, in);
+        View v = new View(a);
+        v.setBackground(d);
+        v.setForeground(L.rippleRound());
+        v.setContentDescription(name + (on ? ", chosen" : ""));
+        v.setOnClickListener(x -> tap.run());
+        v.setLayoutParams(new LinearLayout.LayoutParams(k(size), k(size)));
+        return v;
+    }
+
+    /** Things side by side in equal columns, as many rows as it takes. */
+    private void grid(LinearLayout into, List<View> all, int cols, int gap) {
+        LinearLayout r = null;
+        for (int i = 0; i < all.size() || i % cols != 0; i++) {
+            if (i % cols == 0) { r = new LinearLayout(a); r.setPadding(0, k(gap), 0, 0); into.addView(r); }
+            LinearLayout cell = col();
+            cell.setGravity(Gravity.CENTER_HORIZONTAL);
+            if (i < all.size()) cell.addView(all.get(i));
+            r.addView(cell, lp(0, WRAP, 1f));
+        }
+    }
+
+    private View coloursCard() {
+        final SharedPreferences sp = a.sp;
+        LinearLayout c = card();
+        c.addView(text("Theme", 24, a.look.text, true));
+        List<View> l = new ArrayList<>();
+        for (int i = 0; i < Palette.NAMES.length; i++) {
+            final int n = i;
+            Look t = Look.of(i, a.look.light);
+            LinearLayout one = col();
+            one.setGravity(Gravity.CENTER_HORIZONTAL);
+            one.addView(dot(t.bg, t.accent, a.look.theme == i, Palette.NAMES[i] + " theme", 58, () -> { sp.edit().putInt("colours", n).apply(); a.refreshTheme(false); }));
+            TextView name = text(Palette.NAMES[i], 17, a.look.theme == i ? a.look.text : a.look.text2, false);
+            name.setPadding(0, k(4), 0, 0);
+            name.setGravity(Gravity.CENTER);
+            one.addView(name);
+            l.add(one);
+        }
+        grid(c, l, 3, 8);
+        TextView h = text("Car paint", 24, a.look.text, true);
+        h.setPadding(0, k(18), 0, 0);
+        c.addView(h);
+        TextView now = text(carColour(), 18, a.look.text2, false);
+        now.setPadding(0, k(2), 0, 0);
+        c.addView(now);
+        l = new ArrayList<>();
+        for (int i = 0; i < MainActivity.CAR_COLORS.length; i++) {
+            final int paint = MainActivity.CAR_COLORS[i];
+            l.add(dot(i == 0 ? 0xFFF4F5F7 : paint, i == 0 ? 0xFF2C2F35 : paint, a.carColorIndex() == i, MainActivity.CAR_COLOR_NAMES[i], 52, () -> { sp.edit().putInt("carColor", paint).apply(); a.applyCar(); }));
+        }
+        grid(c, l, 6, 8);
+        ScrollView sv = new ScrollView(a);                              // a short screen can still reach the button
+        sv.setVerticalScrollBarEnabled(false);
+        sv.setFillViewport(true);
+        LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(MATCH, k(60));
+        bl.topMargin = k(18);
+        c.addView(button("Mix your own", false, this::mixPaint), bl);
+        sv.addView(c);
+        return sv;
+    }
+
+    private void mixPaint() {
+        int c = a.sp.getInt("carColor", 0);
+        final float[] hsv = new float[3];
+        android.graphics.Color.colorToHSV(c == 0 ? 0xFF2E5BB8 : c, hsv);
+        LinearLayout box = col();
+        box.setPadding(k(28), k(14), k(28), 0);
+        final View show = new View(a);
+        final Runnable paint = () -> show.setBackground(a.look.round(android.graphics.Color.HSVToColor(hsv), k(24)));
+        paint.run();
+        box.addView(show, new LinearLayout.LayoutParams(MATCH, k(90)));
+        for (int i = 0; i < 3; i++) {
+            final int at = i;
+            TextView t = text(new String[]{"Colour", "Strength", "Brightness"}[i], 19, a.look.text2, false);
+            t.setPadding(0, k(18), 0, k(4));
+            box.addView(t);
+            android.widget.SeekBar b = new android.widget.SeekBar(a);
+            b.setMax(i == 0 ? 359 : 100);
+            b.setProgress(Math.round(i == 0 ? hsv[0] : hsv[i] * 100));
+            b.setMinimumHeight(k(44));
+            b.setContentDescription(t.getText());
+            b.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+                @Override public void onProgressChanged(android.widget.SeekBar s, int p, boolean user) { hsv[at] = at == 0 ? p : p / 100f; paint.run(); }
+                @Override public void onStartTrackingTouch(android.widget.SeekBar s) { }
+                @Override public void onStopTrackingTouch(android.widget.SeekBar s) { }
+            });
+            box.addView(b, new LinearLayout.LayoutParams(MATCH, k(44)));
+        }
+        new AlertDialog.Builder(a, a.dlg()).setTitle("Mix your own paint").setView(box)
+                .setPositiveButton("Paint the car", (d, w) -> { a.sp.edit().putInt("carColor", android.graphics.Color.HSVToColor(hsv)).apply(); a.applyCar(); })
+                .setNegativeButton("Cancel", null).show();
+    }
+
+    private final java.util.Map<String, android.graphics.Bitmap> small = new java.util.HashMap<>();
+
+    private void coloursRows() {
+        TextView t = text("Behind the dashboard", 24, a.look.text, true);
+        t.setPadding(0, k(16), 0, 0);
+        list.addView(t);
+        List<View> l = new ArrayList<>();
+        final Look L = a.look;
+        final int now = a.wall();
+        for (int i = 0; i < Wall.NAMES.length; i++) {
+            final int n = i;
+            LinearLayout one = col();
+            one.setPadding(0, 0, k(12), 0);
+            final ImageView v = new ImageView(a);
+            v.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            v.setBackground(L.round(L.cardHi, k(20)));
+            v.setClipToOutline(true);
+            android.graphics.drawable.GradientDrawable ring = new android.graphics.drawable.GradientDrawable();
+            ring.setCornerRadius(k(20));
+            ring.setStroke(k(now == i ? 4 : 1), now == i ? L.accent : L.line);
+            v.setForeground(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{ring, L.rippleRect(k(20))}));
+            boolean none = i == Wall.OWN && !Wall.file(a).exists();
+            if (none) { v.setImageResource(R.drawable.ic_add); v.setImageTintList(L.csl(L.text2)); v.setScaleType(ImageView.ScaleType.CENTER_INSIDE); v.setPadding(k(34), k(34), k(34), k(34)); }
+            else {
+                final String key = i + " " + L.theme + L.light + (i == Wall.OWN ? Wall.file(a).lastModified() : 0);
+                android.graphics.Bitmap b = small.get(key);
+                if (b != null) v.setImageBitmap(b);
+                else a.bg.execute(() -> { android.graphics.Bitmap m = Wall.make(a, n, L, 320, 180); a.ui.post(() -> { if (m != null) { small.put(key, m); v.setImageBitmap(m); } }); });
+            }
+            v.setContentDescription(Wall.NAMES[i] + (now == i ? ", chosen" : ""));
+            v.setOnClickListener(x -> { if (n == Wall.OWN && now == Wall.OWN) a.pickFile("image/*", MainActivity.REQ_WALL); else a.setWall(n); });
+            one.addView(v, new LinearLayout.LayoutParams(MATCH, k(118)));
+            TextView name = text(none ? "Add your picture" : n == Wall.OWN && now == n ? "Tap to change it" : Wall.NAMES[i], 18, now == i ? L.text : L.text2, false);
+            name.setPadding(k(4), k(6), 0, 0);
+            one.addView(name);
+            LinearLayout cell = col();
+            cell.addView(one, new LinearLayout.LayoutParams(MATCH, WRAP));
+            l.add(cell);
+        }
+        for (View v : l) v.setLayoutParams(new LinearLayout.LayoutParams(MATCH, WRAP));
+        grid(list, l, 3, 14);
+        View gap = new View(a);
+        list.addView(gap, new LinearLayout.LayoutParams(MATCH, k(10)));
+        if (now != Wall.OFF) toggle("Keep it while driving", sp().getBoolean("wallDrive", false) ? "The road and your car stay hidden. Easiest on the unit" : "Now it shows after a minute parked, and the road returns when you move", "wallDrive", false, a::wallCheck);
+        row("Light or dark", MainActivity.THEME_NAMES[a.themeMode()], a::pickTheme);
+    }
+
+    private SharedPreferences sp() { return a.sp; }
 
     // ------------------------------------------------------------------ car data
 

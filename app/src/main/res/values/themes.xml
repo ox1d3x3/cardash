@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The dialogs in the other colour themes: Palette.java's colours, worked out beforehand because styles can't. -->
+<resources>
+    <style name="Dialog1" parent="@style/Dialog">
+        <item name="android:colorAccent">#FFA9C5E6</item>
+        <item name="android:colorBackgroundFloating">#FF303135</item>
+        <item name="android:windowBackground">@drawable/bg_dialog_tint</item>
+    </style>
+    <style name="DialogLight1" parent="@style/DialogLight">
+        <item name="android:colorAccent">#FF3D689B</item>
+        <item name="android:colorBackgroundFloating">#FFFFFFFF</item>
+        <item name="android:windowBackground">@drawable/bg_dialog_tint</item>
+    </style>
+    <style name="Dialog2" parent="@style/Dialog">
+        <item name="android:colorAccent">#FF26D7D2</item>
+        <item name="android:colorBackgroundFloating">#FF1B363A</item>
+        <item name="android:windowBackground">@drawable/bg_dialog_tint</item>
+    </style>
+    <style name="DialogLight2" parent="@style/DialogLight">
+        <item name="android:colorAccent">#FF20706E</item>
+        <item name="android:colorBackgroundFloating">#FFFFFFFF</item>
+        <item name="android:windowBackground">@drawable/bg_dialog_tint</item>
+    </style>
+    <style name="Dialog3" parent="@style/Dialog">
+        <item name="android:colorAccent">#FF73D694</item>
+        <item name="android:colorBackgroundFloating">#FF20362C</item>
+        <item name="android:windowBackground">@drawable/bg_dialog_tint</item>
+    </style>
+    <style name="DialogLight3" parent="@style/DialogLight">
+        <item name="android:colorAccent">#FF2D7344</item>
+        <item name="android:colorBackgroundFloating">#FFFFFFFF</item>
+        <item name="android:windowBackground">@drawable/bg_dialog_tint</item>
+    </style>
+    <style name="Dialog4" parent="@style/Dialog">
+        <item name="android:colorAccent">#FFD3B5FD</item>
+        <item name="android:colorBackgroundFloating">#FF392B53</item>
+        <item name="android:windowBackground">@drawable/bg_dialog_tint</item>
+    </style>
+    <style name="DialogLight4" parent="@style/DialogLight">
+        <item name="android:colorAccent">#FF813AE3</item>
+        <item name="android:colorBackgroundFloating">#FFFFFFFF</item>
+        <item name="android:windowBackground">@drawable/bg_dialog_tint</item>
+    </style>
+    <style name="Dialog5" parent="@style/Dialog">
+        <item name="android:colorAccent">#FFF8AEC9</item>
+        <item name="android:colorBackgroundFloating">#FF492832</item>
+        <item name="android:windowBackground">@drawable/bg_dialog_tint</item>
+    </style>
+    <style name="DialogLight5" parent="@style/DialogLight">
+        <item name="android:colorAccent">#FFBF255E</item>
+        <item name="android:colorBackgroundFloating">#FFFFFFFF</item>
+        <item name="android:windowBackground">@drawable/bg_dialog_tint</item>
+    </style>
+</resources>

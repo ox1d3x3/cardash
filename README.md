@@ -578,6 +578,10 @@ app/src/main/java/xyz/ox1de/cardash/
 ├── CarLink.java          finds and reads a CAN box or OBD-II plug
 ├── TripLog.java, TripService.java, Qr.java   trips, fuel, service reminders, parking code
 ├── Health.java           fault codes in plain words, heat and battery watch
+├── BarsView.java, RouteView.java   the weekly bars, and a trip drawn on a map
+├── Backup.java, Backups.java       everything the owner set up, in one file and back
+├── Palette.java          the colour themes, all equally bright
+├── Wall.java             the wallpapers
 ├── Heat.java             draws less while the unit itself is very hot
 ├── Park.java             where the car was left, and the parking timer
 ├── Guide.java            distance lines for the reversing camera
@@ -625,6 +629,7 @@ tools/
 ├── TyresCheck.java       checks for the tyre sensors (run by CI)
 ├── LimitsCheck.java      checks for the speed limits (run by CI)
 ├── limits.py             makes the speed limit files from open map data
+├── BackupCheck.java      checks for backups and colour themes (run by CI)
 ├── TripLogCheck.java     checks for the trip log (run by CI)
 ├── HealthCheck.java      checks for fault codes and warnings (run by CI)
 ├── RoutinesCheck.java    checks for routines (run by CI)

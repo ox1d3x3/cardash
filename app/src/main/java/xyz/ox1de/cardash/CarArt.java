@@ -80,7 +80,13 @@ final class CarArt {
             new float[]{120.4f, 158.7f, 179.6f, 158.7f, 179.6f, 174.4f, 120.4f, 174.4f});
 
     /** Dark paint colours use the dark car as drawn; everything else the white one (tinted unless white / silver). */
-    static RearSpec rearFor(int color) { return luma(color) < 0.33f ? BLACK_REAR : WHITE_REAR; }
+    static RearSpec rearFor(int color) { return luma(color) < 0.33f && spread(color) < 40 ? BLACK_REAR : WHITE_REAR; }
+
+    /** How far from grey, 0 to 255: a deep red or blue is a tinted white car, not the black one. */
+    static int spread(int c) {
+        int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
+        return Math.max(r, Math.max(g, b)) - Math.min(r, Math.min(g, b));
+    }
 
     static float luma(int c) {
         return (0.299f * ((c >> 16) & 255) + 0.587f * ((c >> 8) & 255) + 0.114f * (c & 255)) / 255f;

@@ -54,6 +54,8 @@ jobs:
           java -cp /tmp/check xyz.ox1de.cardash.HeatCheck
           javac -d /tmp/check app/src/main/java/xyz/ox1de/cardash/{Park,Guide,Limits,Qr}.java tools/ParkCheck.java
           java -cp /tmp/check xyz.ox1de.cardash.ParkCheck
+          javac -d /tmp/check app/src/main/java/xyz/ox1de/cardash/{Backup,Palette}.java tools/BackupCheck.java
+          java -cp /tmp/check xyz.ox1de.cardash.BackupCheck
 
       - uses: gradle/actions/setup-gradle@v4
         with:
