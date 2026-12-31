@@ -41,6 +41,7 @@ public final class VoiceCheck {
         one("launch the radio", Voice.OPEN, "radio");
         all(Voice.HOME, "go home screen", "dashboard", "show me the dashboard", "home screen");
         all(Voice.SAVER, "screensaver", "start the screen saver");
+        all(Voice.CAR3D, "show me my car in 3d", "open the 3d car", "show my car in 3d");
         all(Voice.SPORT, "sport mode", "open the sport look", "switch to sport");
         all(Voice.TIME, "what time is it", "What's the time?");
         all(Voice.SPEED, "how fast am I going");
