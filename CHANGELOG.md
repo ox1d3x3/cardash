@@ -3,7 +3,7 @@
 All notable changes to CarDash. Versions follow `MAJOR.MINOR[.PATCH]`; pre-releases are tagged
 `vX.Y-betaN`. Each `## vX.Y` section below becomes the notes of the matching GitHub release.
 
-## v4.2 — not released yet
+## v4.2 — 2026-12-31
 
 ### Added
 - **Your own dashboard** (*Settings → Look → Your dashboard*, or hold a card or the speed): choose up to
