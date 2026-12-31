@@ -33,13 +33,15 @@ import java.util.Locale;
  */
 final class Pages {
 
-    static final int NONE = -1, SETTINGS = 0, PERF = 1, CAR = 2, RAW = 3, TRIPS = 4, CARE = 5, HEALTH = 6, RULES = 7, RULE = 8, VOICE = 9, BOARD = 10, WEATHER = 11, LIMITS = 12, TYRES = 13, KEYS = 14, PARK = 15, WEEKS = 16, COLOURS = 17, RAIL = 18, SPORT = 19;
+    static final int NONE = -1, SETTINGS = 0, PERF = 1, CAR = 2, RAW = 3, TRIPS = 4, CARE = 5, HEALTH = 6, RULES = 7, RULE = 8, VOICE = 9, BOARD = 10, WEATHER = 11, LIMITS = 12, TYRES = 13, KEYS = 14, PARK = 15, WEEKS = 16, COLOURS = 17, RAIL = 18, SPORT = 19, CAR3D = 20;
 
     final MainActivity a;
     final List<Integer> stack = new ArrayList<>();
     int section, scroll;
     private LinearLayout list;
     private SportView sport;
+    private Car3DView car3d;
+    private TextView doorsTv;
     private ScrollView listScroll;
     private TextView rawTv, liveState;
     private LinearLayout liveBox;
@@ -88,6 +90,7 @@ final class Pages {
         a.car.rawOn = false;
         a.car.quick(false);
         sport = null;
+        drop3d();
         a.sp.unregisterOnSharedPreferenceChangeListener(watch);
         a.ui.removeCallbacks(redraw);
         a.syncDriveActive();
@@ -133,6 +136,8 @@ final class Pages {
         a.car.rawOn = top() == RAW;
         a.car.quick(top() == SPORT);
         sport = null;
+        if (top() == CAR3D && car3d != null) return;               // nothing on this page depends on a setting
+        drop3d();
         rawTv = null;
         liveBox = null;
         liveState = null;
@@ -150,13 +155,14 @@ final class Pages {
         b.setContentDescription(stack.size() > 1 ? "Back" : "Close");
         b.setOnClickListener(v -> back());
         head.addView(b, new LinearLayout.LayoutParams(k(66), k(66)));
-        TextView t = text(new String[]{"Settings", "Performance", "Car data", "Raw data", "Trips", "Car care", "Car health", "Routines", "Routine", "Voice control", "Your dashboard", "Weather", "Speed limits", "Tyre pressure", "Wheel buttons", "Parking", "Your driving", "Colours and wallpaper", "App rail", "Sport"}[top()], 30, L.text, true);
+        TextView t = text(new String[]{"Settings", "Performance", "Car data", "Raw data", "Trips", "Car care", "Car health", "Routines", "Routine", "Voice control", "Your dashboard", "Weather", "Speed limits", "Tyre pressure", "Wheel buttons", "Parking", "Your driving", "Colours and wallpaper", "App rail", "Sport", "Your car"}[top()], 30, L.text, true);
         t.setPadding(k(8), 0, 0, 0);
         head.addView(t);
         LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(MATCH, k(66));
         if (a.port) hl.topMargin = k(62);        // upright there is no room beside the island: start below it
         root.addView(head, hl);
 
+        if (top() == CAR3D) { car3dPage(root, head); return; }
         if (top() == SPORT) {
             head.addView(new View(a), lp(0, 1, 1f));
             TextView rb = text("Red from " + a.sp.getInt("sportRed", 6000), 18, L.text2, false);
@@ -384,6 +390,7 @@ final class Pages {
                 int wk = a.wheelKeys.map.size();
                 row("Steering wheel buttons", wk == 0 ? "Teach CarDash what each one does" : wk == 1 ? "1 button taught" : wk + " buttons taught", () -> open(KEYS));
                 row("Weather", a.weatherOn() ? "On" : "Off. The forecast for where you are, and rain on the road", () -> open(WEATHER));
+                row("Your car in 3D", "Turn it with a finger, open its doors", () -> open(CAR3D));
                 row("Sport look", "Engine speed, throttle, load, and a 0\u2013" + (a.mph() ? "60" : "100") + " stopwatch", () -> open(SPORT));
                 row("Trips", a.tripsOn() ? "On" : "Off. Distance, time and where the car stands", () -> open(TRIPS));
                 row("Parking", a.parkLine() != null ? a.parkLine() : a.parkOn() ? "On" : "Off. Where you left the car, and a parking timer", () -> open(PARK));
@@ -743,6 +750,57 @@ final class Pages {
 
     /** New readings: only the numbers are touched, not the page. */
     /** New readings, or a new speed. */
+    // ------------------------------------------------------------------ the car in 3D
+
+    private void car3dPage(LinearLayout root, LinearLayout head) {
+        final Look L = a.look;
+        head.addView(new View(a), lp(0, 1, 1f));
+        final TextView lamps = key("Lights off");
+        doorsTv = key("Open everything");
+        head.addView(lamps, new LinearLayout.LayoutParams(WRAP, k(52)));
+        LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(WRAP, k(52));
+        dl.leftMargin = k(12);
+        head.addView(doorsTv, dl);
+        final FrameLayout stage = new FrameLayout(a);
+        root.addView(stage, lp(MATCH, 0, 1f));
+        TextView how = text(a.openDoors() != null ? "Its doors follow your car. Turn it with a finger, tap a door to open it" : "Turn it with a finger, tap a door, the boot or the bonnet to open it", 18, L.text2, false);
+        how.setGravity(Gravity.CENTER);
+        root.addView(how, new LinearLayout.LayoutParams(MATCH, k(40)));
+        list = null;
+        listScroll = null;
+        FrameLayout.LayoutParams f = new FrameLayout.LayoutParams(MATCH, MATCH);
+        f.setMargins(k(32), k(8), k(32), k(14));
+        a.page.removeAllViews();
+        a.page.addView(root, f);
+        // the picture has its own layer in the window: it goes in once the page stands still
+        a.ui.postDelayed(() -> {
+            if (top() != CAR3D || car3d != null || stage.getParent() == null) return;
+            final Car3DView v = new Car3DView(a);
+            car3d = v;
+            stage.addView(v, new FrameLayout.LayoutParams(MATCH, MATCH));
+            v.changed = () -> { if (car3d == v) doorsTv.setText(v.anyOpen() ? "Shut everything" : "Open everything"); };
+            v.changed.run();
+            doorsTv.setOnClickListener(x -> { v.all(!v.anyOpen()); v.changed.run(); });
+            lamps.setOnClickListener(x -> { v.lights(!v.lit()); lamps.setText(v.lit() ? "Lights off" : "Lights on"); });
+        }, 300);
+    }
+
+    private TextView key(String s) {
+        TextView t = text(s, 18, a.look.text, false);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(k(22), 0, k(22), 0);
+        t.setBackground(a.look.slot(k(26)));
+        return t;
+    }
+
+    private void drop3d() {
+        if (car3d == null) return;
+        ViewGroup p = (ViewGroup) car3d.getParent();
+        if (p != null) p.removeView(car3d);
+        car3d = null;
+        doorsTv = null;
+    }
+
     void sportChanged() { if (sport != null) sport.update(); }
 
     static final int[] REDS = {4000, 4500, 5000, 5500, 6000, 6500, 7000, 7500, 8000};
@@ -759,6 +817,7 @@ final class Pages {
 
     void carChanged() {
         sportChanged();
+        if (car3d != null) { car3d.carSaid(); car3d.changed.run(); }
         if (top() == HEALTH) { String h = healthKey(); if (!h.equals(shownHealth)) refresh(); }
         if (top() == RAW && rawTv != null) {
             StringBuilder b = new StringBuilder();

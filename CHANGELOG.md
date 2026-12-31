@@ -3,6 +3,14 @@
 All notable changes to CarDash. Versions follow `MAJOR.MINOR[.PATCH]`; pre-releases are tagged
 `vX.Y-betaN`. Each `## vX.Y` section below becomes the notes of the matching GitHub release.
 
+## v4.21 — 2026-12-31
+
+### Added
+- **Your car in 3D** (*Settings → Driving*): turn it with a finger, come closer with two, and tap a door, the boot or the
+  bonnet to open it. It wears your paint colour, has seats inside and lights that switch on. If the car shares its doors
+  through a CAN box, they open and shut here too. Say "show my car in 3D", or let a tap on the car open it (*Your
+  dashboard → A tap on the car*). It draws only while something moves, and works while parked.
+
 ## v4.20 — 2026-12-31
 
 ### Added

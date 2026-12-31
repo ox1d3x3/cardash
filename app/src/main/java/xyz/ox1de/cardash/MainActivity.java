@@ -819,7 +819,7 @@ public class MainActivity extends Activity {
     static final String[] WIDTHS = {"Narrow, more road", "Standard", "Wide, bigger cards"};
     static final String[] SIDES = {"Cards and apps on the right", "Cards and apps on the left", "Cards on the right, apps on the left", "Cards on the left, apps on the right"};
     static final String[] CAM_KEYS = {"At the bottom, beside the GPS line", "On the app rail", "Both", "Nowhere"};
-    static final String[] CAR_TAPS = {"Nothing", "Opens the dash cam", "Opens the car's readings", "Turns the car: from behind or from above", "Opens the sport look"};
+    static final String[] CAR_TAPS = {"Nothing", "Opens the dash cam", "Opens the car's readings", "Turns the car: from behind or from above", "Opens the sport look", "Opens the 3D car"};
     ImageButton camKey;
 
     private int choice(String key, int def, int n) { return Math.max(0, Math.min(n - 1, sp.getInt(key, def))); }
@@ -836,6 +836,7 @@ public class MainActivity extends Activity {
         if (t == 1) openCam();
         else if (t == 2) pages.open(cardPage);
         else if (t == 4) pages.open(Pages.SPORT);
+        else if (t == 5) pages.open(Pages.CAR3D);
         else if (t == 3) { sp.edit().putInt("carView", carView() == DriveView.REAR ? DriveView.TOP : DriveView.REAR).apply(); applyCar(); }
     }
 
@@ -3365,6 +3366,7 @@ public class MainActivity extends Activity {
             }
             case Voice.HOME: hushVoice(); if (drawerOpen) hideDrawer(); break;
             case Voice.SAVER: hushVoice(); showSaver(true); break;
+            case Voice.CAR3D: hushVoice(); if (drawerOpen) hideDrawer(); pages.open(Pages.CAR3D); break;
             case Voice.SPORT: hushVoice(); if (drawerOpen) hideDrawer(); pages.open(Pages.SPORT); break;
             case Voice.CAMERA: hushVoice(); openCam(); break;
             case Voice.SETTINGS: hushVoice(); showSettings(); break;

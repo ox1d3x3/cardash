@@ -62,8 +62,8 @@ libraries, an APK of about 0.7 MB, and zero frames drawn when nothing changes.
 | **Sport look**: engine gauges and a 0–100 stopwatch | **From above** |
 | <img src="docs/images/next-turn.webp" alt="The next turn as a blue road sign under the speed" width="430"> | <img src="docs/images/replay.webp" alt="A trip replayed on a street map with the speed along the way" width="430"> |
 | **The next turn**, large on the road | **Trip replay**: drive it again on the map |
-| <img src="docs/images/glass.webp" alt="Cards like frosted glass, with the road's lights glowing through" width="430"> | |
-| **Frosted glass** cards, for Android 12 and newer | |
+| <img src="docs/images/glass.webp" alt="Cards like frosted glass, with the road's lights glowing through" width="430"> | <img src="docs/images/car-3d.webp" alt="The car in 3D with two doors open" width="430"> |
+| **Frosted glass** cards, for Android 12 and newer | **Your car in 3D**: turn it, open its doors |
 
 <sub>Screenshots are rendered previews of the 1280×720 layout.</sub>
 
@@ -80,6 +80,8 @@ libraries, an APK of about 0.7 MB, and zero frames drawn when nothing changes.
   and quick corner. Off by default (*Trips → Keep my routes*); routes stay on the unit.
 - **The next turn on the road**: while a maps app guides you, its arrow, the distance and the street stand
   large under your speed, and turn green when it is time.
+- **Your car in 3D**: turn it with a finger, tap a door, the boot or the bonnet to open it. If the car shares its
+  doors, they move along with the real ones. *Settings → Driving*, by voice, or by a tap on the car.
 - **Front and rear cameras side by side**: your dash cam and the unit's reversing camera at the same time.
 - **Frosted glass** (Android 12 and newer): the road's lights glow softly through the cards.
 - **Car health**: fault codes in plain words from an OBD-II plug, and a warning on the island if the engine
@@ -638,6 +640,7 @@ app/src/main/java/xyz/ox1de/cardash/
 ├── TripLog.java, TripService.java, Qr.java   trips, fuel, service reminders, parking code
 ├── Health.java           fault codes in plain words, heat and battery watch
 ├── BarsView.java, ReplayView.java   the weekly bars, and a trip driven again on a map
+├── Car3D.java, Car3DView.java   the 3D car: its shape, made from formulas, and its page (OpenGL ES 2)
 ├── Glass.java, RoadBox.java   frosted glass for the cards (Android 12+)
 ├── Turn.java, TurnView.java   the next turn, read from the maps app and shown as a road sign
 ├── Backup.java, Backups.java       everything the owner set up, in one file and back
@@ -691,6 +694,7 @@ tools/
 ├── LimitsCheck.java      checks for the speed limits (run by CI)
 ├── limits.py             makes the speed limit files from open map data
 ├── SportCheck.java       checks for the stopwatch (run by CI)
+├── Car3DCheck.java       checks for the 3D car (run by CI)
 ├── TurnCheck.java        checks for reading the next turn (run by CI)
 ├── MotionCheck.java      checks for the island's movement (run by CI)
 ├── BackupCheck.java      checks for backups and colour themes (run by CI)
