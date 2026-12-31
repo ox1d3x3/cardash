@@ -397,9 +397,11 @@ final class Pages {
                 row("Add an app to the rail", "Long-press an app there to change or remove it", a::addDockApp);
                 row("Reset the app rail", "Maps, music, phone and settings", a::resetDock);
                 row("System bars", new String[]{"Shown", "Status bar hidden", "All hidden"}[a.barsMode()], a::pickBars);
-                row("Make CarDash the home screen", "Opens Android's own setting", () -> {
+                row("Make CarDash the home screen", First.isHome(a) ? "It is" : "It isn't yet. Opens Android's own setting", First.isHome(a) ? a.look.text2 : a.look.warn, () -> {
                     if (!a.tryStart(new Intent(Settings.ACTION_HOME_SETTINGS))) a.startSafe(new Intent(Settings.ACTION_SETTINGS));
                 });
+                toggle("First when the car starts", "If this unit's own home screen pushes in front, CarDash comes straight back. Other apps are left alone", a.look.text2, First.on(a, sp),
+                        on -> sp.edit().putBoolean("first", on).apply());
                 break;
             default:
                 row("Performance", "This unit: " + (a.unit.tier == Unit.LIGHT ? "light" : a.unit.tier == Unit.MIDDLE ? "middling" : "strong") + ". What runs, and what it costs", () -> open(PERF));

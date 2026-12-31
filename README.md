@@ -124,7 +124,7 @@ no third-party libraries, an APK under 0.5 MB, and zero frames drawn when nothin
    adb install -r CarDash-v2.4.apk
    ```
 2. Press **Home** and choose **CarDash → Always**.
-   If the unit never asks: *Settings (slider icon) → Set CarDash as Home app*.
+   If the unit never asks: *Settings → Apps and screen → Make CarDash the home screen*.
 3. Allow **location** when asked (for the speedometer).
 4. Tap the media card and enable **notification access** for CarDash. This is how Android lets a
    launcher see the playing track. CarDash ignores your notifications unless you turn on *Settings →
@@ -695,6 +695,10 @@ be on the camera's Wi-Fi; close the view and check again.
 
 <details>
 <summary><b>CarDash doesn't come back as the home screen after ignition</b></summary>
+
+Some units push their own home screen in front some seconds after they wake. Since v4.14 CarDash comes straight
+back by itself: *Settings → Apps and screen → First when the car starts*. It needs media access (or CarDash buttons),
+because that is what Android starts again after the unit has slept.
 
 Some units restart their stock launcher at boot. Set CarDash as the default launcher in the
 factory settings and disable the stock launcher's auto-start, or press Home once and choose

@@ -54,6 +54,7 @@ public class MediaListener extends NotificationListenerService {
 
     @Override public void onListenerConnected() {
         me = this;
+        First.hook(this);
         if (want) catchUp();
     }
 

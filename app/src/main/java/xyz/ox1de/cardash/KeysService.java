@@ -23,7 +23,7 @@ public class KeysService extends AccessibilityService {
 
     static volatile KeysService live;
 
-    @Override protected void onServiceConnected() { live = this; watchKeys(getSharedPreferences("cardash", MODE_PRIVATE).getBoolean("keysEverywhere", false)); }
+    @Override protected void onServiceConnected() { live = this; First.hook(this); watchKeys(getSharedPreferences("cardash", MODE_PRIVATE).getBoolean("keysEverywhere", false)); }
 
     @Override public boolean onUnbind(Intent i) { live = null; return super.onUnbind(i); }
 

@@ -396,6 +396,7 @@ public class MainActivity extends Activity {
         unitTv.setText(unitName());
         applyOrientation(getResources().getConfiguration());
         registerReceivers();
+        First.hook(this);
         try { cm.registerDefaultNetworkCallback(netCb); } catch (Exception ignored) { }
 
         buildDock();
@@ -415,7 +416,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        resumed = true;
+        resumed = inFront = true;
         resumedAt = SystemClock.uptimeMillis();
         Diag.log("life", "onResume");
         if (diagPending) { diagPending = false; setDiag(true); }
@@ -440,6 +441,7 @@ public class MainActivity extends Activity {
     }
 
     long resumedAt;
+    static volatile boolean inFront;                         // for First, which runs beside the activity
 
     /** Runs in the first frame after onResume and queues {@link #resumeWork} behind that frame's drawing. */
     final Choreographer.FrameCallback afterFirstFrame = new AfterFirstFrame();
@@ -493,7 +495,7 @@ public class MainActivity extends Activity {
         ui.removeCallbacks(linkLook);
         leftAt = SystemClock.elapsedRealtime();
         ui.removeCallbacks(weatherTick);
-        resumed = false;
+        resumed = inFront = false;
         Diag.log("life", "onPause (another app or the screen took over)");
         drive.setActive(false);
         hideSaver();

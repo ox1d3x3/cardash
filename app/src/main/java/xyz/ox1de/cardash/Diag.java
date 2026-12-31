@@ -280,6 +280,7 @@ final class Diag {
                 .append(boot >= 0 && boot == last ? ", CarDash was closed and started again since this boot" : "").append('\n');
         if (lastLine != null) b.append("before     last line of the previous log: ").append(lastLine).append('\n');
         sp.edit().putInt("diagBoot", boot).apply();
+        b.append("home       ").append(First.home(ctx)).append('\n');
         b.append("storage    logs in ").append(dir.getAbsolutePath()).append('\n');
         b.append("settings   ");
         Map<String, ?> all = new TreeMap<>(sp.getAll());

@@ -6,6 +6,9 @@ All notable changes to CarDash. Versions follow `MAJOR.MINOR[.PATCH]`; pre-relea
 ## v4.14 — 2026-12-31
 
 ### Added
+- **First when the car starts** (*Settings → Apps and screen*): some units bring their own home screen to the front
+  some seconds after the ignition comes on. CarDash now notices and comes straight back. Only another home screen is
+  replaced; maps, Android Auto and a reversing camera stay where they are. On once CarDash is the home screen.
 - **Diagnostic log**: notes when a phone or the OBD-II plug connects and drops on Bluetooth, and which kinds of USB
   devices are plugged in. This shows whether a unit can keep both connected. No names or addresses are written.
 
