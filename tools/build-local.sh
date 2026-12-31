@@ -5,7 +5,7 @@ set -euo pipefail
 ANDROID_JAR=$(realpath "$1"); BT=$(realpath "$2")
 ROOT=$(cd "$(dirname "$0")/.." && pwd); SRC=$ROOT/app/src/main
 OUT=$ROOT/build-local; rm -rf "$OUT"; mkdir -p "$OUT"/{res,gen,classes,dex,bin}
-VERSION_CODE=${VERSION_CODE:-4160099}; VERSION_NAME=${VERSION_NAME:-4.16}
+VERSION_CODE=${VERSION_CODE:-4170099}; VERSION_NAME=${VERSION_NAME:-4.17}
 
 unzip -q -o -j "$BT" linux/aapt2 -d "$OUT/bin"; chmod +x "$OUT/bin/aapt2"; AAPT2=$OUT/bin/aapt2
 

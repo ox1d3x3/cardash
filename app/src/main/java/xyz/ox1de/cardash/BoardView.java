@@ -27,8 +27,10 @@ final class BoardView extends View {
         return b.cards.get(i) == Board.MUSIC ? room - (small + gap) * (n - 1) : small;
     }
 
-    private float left() { return getWidth() * 0.54f; }
-    private float right() { return getWidth() * 0.88f; }
+    /** The picture's sides follow the real dashboard's. */
+    private float railX() { return !a.port && a.railLeft() ? 0.025f : 0.905f; }
+    private float left() { return getWidth() * (a.port || !a.cardsLeft() ? (a.railLeft() && !a.port ? 0.635f : 0.54f) : a.railLeft() ? 0.12f : 0.025f); }
+    private float right() { return left() + getWidth() * 0.34f; }
     private float top() { return getHeight() * 0.12f; }
     private float gap() { return getHeight() * 0.035f; }
     private float room() { return getHeight() * 0.95f - top(); }
@@ -40,7 +42,8 @@ final class BoardView extends View {
         p.setColor(L.bg);
         c.drawRoundRect(0, 0, w, h, rad, rad, p);
         // the road and the car
-        float mid = b.cards.isEmpty() ? w * 0.45f : w * 0.27f;
+        boolean flip = !a.port && a.cardsLeft(), across = !a.port && a.cardsLeft() != a.railLeft();
+        float mid = w * (b.cards.isEmpty() ? 0.45f : across ? flip ? 0.63f : 0.37f : flip ? 0.73f : 0.27f);
         p.setColor(L.track);
         p.setStrokeWidth(h * 0.014f);
         c.drawLine(mid - w * 0.05f, h * 0.42f, mid - w * 0.2f, h * 0.95f, p);
@@ -51,14 +54,14 @@ final class BoardView extends View {
         p.setColor(0xFF05070B);
         c.drawRoundRect(w * 0.37f, h * 0.025f, w * 0.63f, h * 0.09f, h, h, p);
         p.setColor(L.cardHi);
-        c.drawRoundRect(w * 0.905f, top(), w * 0.975f, h * 0.95f, h * 0.05f, h * 0.05f, p);
+        c.drawRoundRect(w * railX(), top(), w * (railX() + 0.07f), h * 0.95f, h * 0.05f, h * 0.05f, p);
         // the speed
         p.setTypeface(getResources().getFont(R.font.num_light));
         p.setTextAlign(Paint.Align.CENTER);
         p.setColor(L.text);
         boolean ring = b.speed == Board.RING;
         p.setTextSize(h * (ring ? 0.13f : 0.2f));
-        float sx = w * 0.13f, sy = h * 0.2f;
+        float sx = w * (b.cards.isEmpty() || !flip ? !a.port && a.railLeft() ? 0.2f : 0.13f : a.railLeft() ? 0.87f : 0.78f), sy = h * 0.2f;
         c.drawText("60", sx, sy + h * (ring ? 0.045f : 0.06f), p);
         if (b.speed != Board.NUMBERS) {
             p.setStyle(Paint.Style.STROKE);

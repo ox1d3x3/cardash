@@ -25,13 +25,13 @@ final class Backup {
     static final String END = ".cardash", LIST = "settings.txt";
 
     /** What is saved: name, then its kind (I number, L long, F fraction, B on or off, S words, N names). */
-    static final String KEYS = "alert:I autoPlay:B badgeChrome:B badgeImgVer:I badgeMode:I badgeText:S bars:I board:I boards:S boostAuto:B "
-            + "boostAutoBlock:B boostBlocked:N boostDock:B boostMode:I camAaGuard:B camIntro:B camModel:S camSmooth:B camSsid:S camTapCar:B "
-            + "carBaud:I carCard:B carColor:I carFrame:I carMake:S carOwn:S carPort:S carProfile:S carSetSpeed:B carSrc:I carStyle:I carSwap:B "
+    static final String KEYS = "alert:I appHide:N appSort:I autoPlay:B badgeChrome:B badgeImgVer:I badgeMode:I badgeText:S bars:I board:I boards:S boostAuto:B "
+            + "boostAutoBlock:B boostBlocked:N boostDock:B boostMode:I camAaGuard:B camIntro:B camModel:S camSmooth:B camKey:I camSsid:S camTapCar:B "
+            + "carBaud:I carCard:B cardWide:I carTap:I carColor:I carFrame:I carMake:S carOwn:S carPort:S carProfile:S carSetSpeed:B carSrc:I carStyle:I carSwap:B "
             + "carView:I colours:I currency:S dock0:S dock1:S dock2:S dock3:S dock4:S dock5:S dockInit:B driverRight:B fahrenheit:B first:B glass:B greetName:S greetOn:B guide:S guides:B "
-            + "immersive:B island:B islandNotes:B keysEverywhere:B layout:I limitBeep:B limitOver:I limits:B linkApp:S linkBack:B linkName:I "
+            + "immersive:B island:B islandMotion:I islandNotes:B islandReal:B keysEverywhere:B layout:I limitBeep:B limitOver:I limits:B linkApp:S linkBack:B linkName:I "
             + "motion:I mph:B obdAddr:S park:B plate:S player:S rearApp:S rearMode:I roadMove:B routes:B routines:S saverCar:B saverCat:B "
-            + "saverFacts:B saverMin:I saverMoveOff:B saverStyle:I theme:I trips:B tyreFront:F tyreRear:F tyreSpots:S tyreUnit:I tyres:B "
+            + "showDate:B showStatus:B side:I saverFacts:B saverMin:I saverMoveOff:B saverStyle:I theme:I trips:B tyreFront:F tyreRear:F tyreSpots:S tyreUnit:I tyres:B "
             + "updAction:I updBeta:B updCheck:B voiceKey:B wall:I wallDrive:B weather:B weatherRoad:B wheelKeys:S";
 
     /** What stays behind: passwords, where the car is, and things only true of this unit right now. */

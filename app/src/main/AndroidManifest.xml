@@ -21,6 +21,8 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <!-- Voice control: listens only after a tap on its key, which is off until the owner turns it on -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Music bars that follow the real sound (off until the owner turns it on; uses no microphone) -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <!-- Self-update from GitHub Releases (Android asks you to allow it once) -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />

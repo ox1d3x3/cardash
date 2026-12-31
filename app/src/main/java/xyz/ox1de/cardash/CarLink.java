@@ -171,6 +171,16 @@ final class CarLink {
         ui.postDelayed(tell, 100);
     }
 
+    private volatile boolean rawPosted;
+    private final Runnable tellRaw = () -> { rawPosted = false; changed(); };
+
+    /** A raw line is only for the page that lists them: a talkative box sends dozens a second. */
+    private void rawChanged() {
+        if (!rawOn || rawPosted) return;
+        rawPosted = true;
+        ui.postDelayed(tellRaw, 300);
+    }
+
     void say(String s) {
         if (!s.equals(state)) Diag.log("car", s);
         state = s;
@@ -182,7 +192,7 @@ final class CarLink {
             raw.addLast(s);
             while (raw.size() > 60) raw.removeFirst();
         }
-        changed();
+        rawChanged();
     }
 
     static String hex(int id, byte[] d, int n) {

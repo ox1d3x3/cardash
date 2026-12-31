@@ -125,6 +125,9 @@ final class Booster {
                 .putLong("t:" + pkg, System.currentTimeMillis()).apply();
     }
 
+    long opened(String pkg) { return use.getInt("c:" + pkg, 0); }
+    long lastOpened(String pkg) { return use.getLong("t:" + pkg, 0); }
+
     /** Recently in front, or a regular: keep it cached so reopening is instant. */
     boolean warm(String p, long now, int level, boolean manual, Map<String, Long> usage) {
         long t = use.getLong("t:" + p, 0);

@@ -4,8 +4,9 @@
 
 **A lightweight home screen for Android car head units.**
 
-Built for the cheap 2 GB units that struggle with heavy stock launchers: framework-only Java,
-no third-party libraries, an APK under 0.5 MB, and zero frames drawn when nothing changes.
+A live car on the road, a fluid island, real car data, and a dashboard you arrange yourself.
+Light enough for a cheap 2 GB unit, richer on a stronger one: framework-only Java, no third-party
+libraries, an APK of about 0.7 MB, and zero frames drawn when nothing changes.
 
 [![Latest release](https://img.shields.io/github/v/release/ox1d3x3/cardash?sort=semver&label=release&color=3E6AE1)](https://github.com/ox1d3x3/cardash/releases/latest)
 [![Build](https://img.shields.io/github/actions/workflow/status/ox1d3x3/cardash/ci.yml?branch=main&label=build)](https://github.com/ox1d3x3/cardash/actions/workflows/ci.yml)
@@ -18,6 +19,10 @@ no third-party libraries, an APK under 0.5 MB, and zero frames drawn when nothin
 [Build](#building-from-source) · [Release](#releasing)
 
 <img src="docs/images/chase-night.webp" alt="CarDash at night: chase-cam view with stars, moon and lit city, music card, car card and the island" width="880">
+
+<img src="docs/images/island.webp" alt="The island moving: music bars dance, it opens into a player, folds away, and lets a drop go for Android Auto" width="560">
+
+<sub>The island, with full movement</sub>
 
 </div>
 
@@ -48,26 +53,35 @@ no third-party libraries, an APK under 0.5 MB, and zero frames drawn when nothin
 | Day | Night |
 | :---: | :---: |
 | <img src="docs/images/chase-day.webp" alt="Dashboard by day: road, music card, car card and app rail" width="430"> | <img src="docs/images/chase-night-braking.webp" alt="Dashboard at night while braking" width="430"> |
-| **By day** | **Braking at night**: the brake lights pop, the road glows red |
-| <img src="docs/images/island-door.webp" alt="The island opened to show an open door" width="430"> | <img src="docs/images/top-down-night.webp" alt="The car seen from above at night" width="430"> |
-| **The island**: a door is open | **From above** |
-| <img src="docs/images/performance.webp" alt="Performance page with switches and an estimated load" width="430"> | <img src="docs/images/car-data.webp" alt="Car data page with live values" width="430"> |
-| **Performance**: what each feature costs on your unit | **Car data**: found automatically |
+| **By day**, with the small camera button at the bottom | **Braking at night**: the brake lights pop, the road glows red |
+| <img src="docs/images/island-open.webp" alt="The island opened into a music player" width="430"> | <img src="docs/images/island-door.webp" alt="The island opened to show an open door" width="430"> |
+| **The island, opened**: a player in the colours of the album | **A door is open**: the song moves aside into a drop |
+| <img src="docs/images/cards-left.webp" alt="The same dashboard with cards and apps on the left" width="430"> | <img src="docs/images/your-dashboard.webp" alt="Your dashboard page: a picture to drag cards in, and a switch for each card" width="430"> |
+| **The other way round**: cards and apps on the left | **Your dashboard**: drag the cards where you want them |
+| <img src="docs/images/top-down-night.webp" alt="The car seen from above at night" width="430"> | <img src="docs/images/car-data.webp" alt="Car data page with live values" width="430"> |
+| **From above** | **Car data**: found automatically |
 
 <sub>Screenshots are rendered previews of the 1280×720 layout.</sub>
 
 ## Features
 
 - **The island**: one place at the top for the clock, the song, the volume, open doors and, if you
-  allow it, calls, messages and turns.
+  allow it, calls, messages and turns. It moves like liquid, its music bars dance, and you can
+  swipe it: sideways to skip, down to open, up to fold.
 - **Car data** from a CAN box or an OBD-II Bluetooth plug, for any car: CarDash looks for it and
   works out the type by itself. See [Car data](#car-data).
 - **Trips and car care**: distance, time and fuel cost of each drive, service reminders, and a code that
   puts the parked car's place on your phone.
 - **Car health**: fault codes in plain words from an OBD-II plug, and a warning on the island if the engine
   gets too hot or the battery isn't charging.
-- **Your own dashboard**: choose the cards and drag them into order, pick a speedometer, and save up to
-  five dashboards to switch between.
+- **Your own dashboard**: choose the cards and drag them into order, put cards and apps on the left or
+  the right, make the cards narrower or wider, pick a speedometer, and save up to five dashboards to
+  switch between.
+- **Your look**: colour themes, paints, wallpapers, and a backup of everything you set up in one file.
+- **Parking and your driving**: where you left the car, a parking timer, and each week's distance,
+  fuel cost and smoothness.
+- **First when the car starts**: comes back by itself when the unit pushes its own home screen in front.
+- **Crisp on any screen**, from 800×480 to 4K.
 - **Weather** for where you are, on a card and on the road: when it rains outside, it rains behind your car.
   Off by default. Forecast by [Open-Meteo.com](https://open-meteo.com/), needs internet.
 - **Back to Android Auto or CarPlay**: one tap on the island while it runs behind the dashboard
@@ -111,8 +125,8 @@ no third-party libraries, an APK under 0.5 MB, and zero frames drawn when nothin
 | | |
 | --- | --- |
 | Android | 8.0 (API 26) or newer. Tested on an MT6580 head unit (Android 8.1, quad Cortex-A7, Mali-400). |
-| Screen | Tuned for 1280×720; also fits 1024×600 and upright screens. |
-| Memory | Runs comfortably on 2 GB RAM units. |
+| Screen | Any, from 800×480 to 4K, wide or upright. Sizes come from the real dots, so it stays crisp. |
+| Memory | Runs comfortably on 2 GB RAM units. Stronger units get fuller movement by themselves. |
 | Sensors | GPS for speed. Car data is optional: a CAN box or an OBD-II Bluetooth plug. |
 | Optional | Root (for Deep-mode RAM cleaning and silent updates); a DDPAI dash cam. |
 
@@ -121,7 +135,7 @@ no third-party libraries, an APK under 0.5 MB, and zero frames drawn when nothin
 1. **Download** `CarDash-vX.Y.apk` from the [latest release](https://github.com/ox1d3x3/cardash/releases/latest)
    and open it on the head unit (from a USB stick or the unit's browser), or use ADB:
    ```sh
-   adb install -r CarDash-v2.4.apk
+   adb install -r CarDash-vX.Y.apk
    ```
 2. Press **Home** and choose **CarDash → Always**.
    If the unit never asks: *Settings → Apps and screen → Make CarDash the home screen*.
@@ -178,6 +192,24 @@ updates itself, so there is nothing to copy over by USB after the first install.
 > one request per check, so automatic checks never come close to that limit.
 
 ## Feature guide
+
+<details>
+<summary><b>The island</b></summary>
+
+- **What it shows**: the clock; the song with moving bars; the volume while you turn the knob; the next
+  turn; *Back to Android Auto* or CarPlay; messages and calls; open doors and car warnings. The most
+  urgent one takes the island, and the music moves aside into a small drop with the song's progress around it.
+- **Tap** it to open it, tap again to fold it. On the song you can also **swipe sideways** for the next or
+  previous track, **pull down** to open, **push up** to fold, and **hold** for the player. Opened, drag
+  the line to move through the song.
+- **Movement** (*Settings → Island*): *Automatic* picks what the unit can hold. *Everything moves* has the drop, the
+  glow in the album's colour and bars at 30 or 60 fps; *Calm* is made for light units; *Still* moves
+  nothing. It calms down by itself when the unit is hot.
+- **Follow the real sound** (off by default): the bars move with what is playing instead of a made-up
+  rhythm. Android asks for the microphone permission for this; CarDash doesn't use the microphone and
+  keeps no sound. Some units don't share the sound, and then the made-up rhythm stays.
+
+</details>
 
 <details>
 <summary><b>Drive panel and car views</b></summary>
@@ -245,7 +277,7 @@ updates itself, so there is nothing to copy over by USB after the first install.
   the odd shooting star and lit city windows at night. At 6 pm the sun sets with a warm dusk glow
   and the moon rises, and the reverse at 5 am.
 - **Screensaver**: after 2 minutes idle while parked (configurable), or right away with the **moon
-  key in all apps** (or long-press the date, or *Settings → Screensaver → Start now*). The car
+  key in all apps** (or long-press the date, or *Settings → Screensaver → See it now*). The car
   rolls into a parking bay, brakes and flashes its indicators as it locks; beside it a large
   clock with the date, what's worth knowing (doors, tyres, weather, fuel, time parked), **media controls** (previous / play-pause / next), now
   playing, and your speed if you pull away. *Settings → Screensaver* has three styles, and turns the car
@@ -288,13 +320,15 @@ updates itself, so there is nothing to copy over by USB after the first install.
   CarDash presses play for the last music app.
 - **Volume**: slider and mute for the media stream, kept in sync with the hardware knob and wheel
   buttons.
-- **App rail**: your apps, cameras, all apps and settings. Hold an app to change it. Defaults are
-  detected automatically: maps, phone and music.
+- **App rail**: your apps, all apps and settings. Hold an app to change it, or use *Settings → Apps and
+  screen → App rail* to put them in order. Defaults are detected automatically: maps, phone and music.
   - **All apps**: the grid key opens every app; the rail **stays on screen**, and
     **Back**, **Recent apps**, **Screensaver** and **Shortcuts** appear at the top right (the grid key
     turns into a close key). Back
     takes you back to the dashboard; Recent apps opens Android's recent apps (with *CarDash
     buttons* on), or else CarDash's own list of the apps you opened from it.
+  - **Order** (*Settings → Apps and screen → Order of all apps*): A to Z, most used or last used. Hold an
+    app to put it on the rail, hide it or open its Android settings; *Hidden apps* brings them back.
   - **Shortcuts (⋯)** opens a panel of big tiles:
     Notifications, Quick settings, Recent apps, Screenshot, Screensaver, Volume, Wi-Fi, Bluetooth,
     Screen off, Power menu, Android settings, CarDash settings.
@@ -313,9 +347,14 @@ updates itself, so there is nothing to copy over by USB after the first install.
 <details>
 <summary><b>Layouts, system bars and settings</b></summary>
 
-- **Layout** (*Settings → Layout*): **Standard** (car · music) or **Dash cam** (car · live front
-  camera tile · compact player). Tap the tile for full screen; the video moves over without
-  reconnecting.
+- **Your dashboard** (*Settings → Look → Your dashboard*): cards and their order, on which **side** the
+  cards and the app rail stand, the **width** of the cards, the speedometer, and whether the date and the
+  GPS line show.
+- **Camera button**: a small icon beside the GPS line, on the app rail, on both or nowhere.
+- **A tap on the car** does nothing unless you choose: the dash cam, the car's readings, or turning the
+  car to see it from above.
+- **Dash cam on the dashboard** (*Settings → Cameras*): a live front camera tile above a compact player.
+  Tap the tile for full screen; the video moves over without reconnecting.
 - **System bars**: the status bar is hidden on the home screen by default (most head units leave it
   empty); swipe down from the top edge to peek. *Settings → System bars* can show it again or hide
   the navigation bar too. CarDash draws edge to edge and leaves room only for bars that are really
@@ -460,6 +499,8 @@ CarDash is built to cost nothing when nothing changes.
   windows and lane dashes change shape every frame, so there each one is drawn as a plain
   rectangle under a perspective matrix that maps it exactly onto its quad (four corners for the GPU
   to transform, no rasterising). Android 9+ keeps paths, which its Skia renderer draws fast.
+- **One frame for everything.** While the road moves, the clouds, the stars and the island's music bars
+  move in the road's own frames instead of asking for extra ones in between.
 - **The sky is its own layer.** In the chase cam the sky (gradients, sun, moon, stars, clouds) sits
   under the road on a separate view. The clouds glide by moving that layer only (sub-pixel steps:
   30 a second, or 10 half-pixel steps on a slow unit), so the road, buildings and car are never
@@ -501,7 +542,7 @@ CarDash is built to cost nothing when nothing changes.
   gently sharpened for soft head-unit panels. (Dynamic resolution, as in games, would lower the
   resolution under load; CarDash doesn't need it and would only look softer for it.)
 - **Small.** No AndroidX, no Kotlin runtime, no web views, no third-party libraries. R8 shrinks the
-  release build to under 0.5 MB.
+  release build to about 0.7 MB.
 
 ## Building from source
 
@@ -574,6 +615,8 @@ app/src/main/java/xyz/ox1de/cardash/
 ├── MainActivity.java     home screen: cards, app rail, drawer, theme, update UI
 ├── Pages.java            settings, performance and car data pages
 ├── IslandView.java       the island
+├── Spring.java, Beat.java, BeatView.java   its movement and the music bars
+├── Sound.java            how loud the music is right now, if you allow it
 ├── Unit.java             rates the head unit and what each feature costs
 ├── CarLink.java          finds and reads a CAN box or OBD-II plug
 ├── TripLog.java, TripService.java, Qr.java   trips, fuel, service reminders, parking code
@@ -629,6 +672,7 @@ tools/
 ├── TyresCheck.java       checks for the tyre sensors (run by CI)
 ├── LimitsCheck.java      checks for the speed limits (run by CI)
 ├── limits.py             makes the speed limit files from open map data
+├── MotionCheck.java      checks for the island's movement (run by CI)
 ├── BackupCheck.java      checks for backups and colour themes (run by CI)
 ├── TripLogCheck.java     checks for the trip log (run by CI)
 ├── HealthCheck.java      checks for fault codes and warnings (run by CI)

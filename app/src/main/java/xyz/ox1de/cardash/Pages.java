@@ -33,7 +33,7 @@ import java.util.Locale;
  */
 final class Pages {
 
-    static final int NONE = -1, SETTINGS = 0, PERF = 1, CAR = 2, RAW = 3, TRIPS = 4, CARE = 5, HEALTH = 6, RULES = 7, RULE = 8, VOICE = 9, BOARD = 10, WEATHER = 11, LIMITS = 12, TYRES = 13, KEYS = 14, PARK = 15, WEEKS = 16, COLOURS = 17;
+    static final int NONE = -1, SETTINGS = 0, PERF = 1, CAR = 2, RAW = 3, TRIPS = 4, CARE = 5, HEALTH = 6, RULES = 7, RULE = 8, VOICE = 9, BOARD = 10, WEATHER = 11, LIMITS = 12, TYRES = 13, KEYS = 14, PARK = 15, WEEKS = 16, COLOURS = 17, RAIL = 18;
 
     final MainActivity a;
     final List<Integer> stack = new ArrayList<>();
@@ -145,7 +145,7 @@ final class Pages {
         b.setContentDescription(stack.size() > 1 ? "Back" : "Close");
         b.setOnClickListener(v -> back());
         head.addView(b, new LinearLayout.LayoutParams(k(66), k(66)));
-        TextView t = text(new String[]{"Settings", "Performance", "Car data", "Raw data", "Trips", "Car care", "Car health", "Routines", "Routine", "Voice control", "Your dashboard", "Weather", "Speed limits", "Tyre pressure", "Wheel buttons", "Parking", "Your driving", "Colours and wallpaper"}[top()], 30, L.text, true);
+        TextView t = text(new String[]{"Settings", "Performance", "Car data", "Raw data", "Trips", "Car care", "Car health", "Routines", "Routine", "Voice control", "Your dashboard", "Weather", "Speed limits", "Tyre pressure", "Wheel buttons", "Parking", "Your driving", "Colours and wallpaper", "App rail"}[top()], 30, L.text, true);
         t.setPadding(k(8), 0, 0, 0);
         head.addView(t);
         LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(MATCH, k(66));
@@ -158,7 +158,7 @@ final class Pages {
         bl.topMargin = k(10);
         root.addView(body, bl);
 
-        View left = top() == SETTINGS ? sections() : top() == PERF ? unitCard() : top() == TRIPS ? tripCard() : top() == CARE ? careCard() : top() == HEALTH ? healthCard() : top() == RULES ? rulesCard() : top() == RULE ? ruleCard() : top() == VOICE ? voiceCard() : top() == BOARD ? boardCard() : top() == WEATHER ? weatherCard() : top() == LIMITS ? limitsCard() : top() == TYRES ? tyreCard() : top() == KEYS ? keysCard() : top() == PARK ? parkCard() : top() == WEEKS ? weeksCard() : top() == COLOURS ? coloursCard() : carCard();
+        View left = top() == SETTINGS ? sections() : top() == PERF ? unitCard() : top() == TRIPS ? tripCard() : top() == CARE ? careCard() : top() == HEALTH ? healthCard() : top() == RULES ? rulesCard() : top() == RULE ? ruleCard() : top() == VOICE ? voiceCard() : top() == BOARD ? boardCard() : top() == WEATHER ? weatherCard() : top() == LIMITS ? limitsCard() : top() == TYRES ? tyreCard() : top() == KEYS ? keysCard() : top() == PARK ? parkCard() : top() == WEEKS ? weeksCard() : top() == COLOURS ? coloursCard() : top() == RAIL ? railCard() : carCard();
         LinearLayout.LayoutParams ll = a.port ? new LinearLayout.LayoutParams(MATCH, WRAP) : new LinearLayout.LayoutParams(k(top() == SETTINGS ? 300 : top() == COLOURS ? 500 : 420), MATCH);
         body.addView(left, ll);
         listScroll = new ScrollView(a);
@@ -189,6 +189,7 @@ final class Pages {
             case PARK: parkRows(); break;
             case WEEKS: weeksRows(); break;
             case COLOURS: coloursRows(); break;
+            case RAIL: railRows(); break;
             default: rawRows(); break;
         }
         FrameLayout.LayoutParams fl = new FrameLayout.LayoutParams(MATCH, MATCH);
@@ -309,7 +310,7 @@ final class Pages {
         final SharedPreferences sp = a.sp;
         switch (section) {
             case 0:
-                row("Your dashboard", a.boards.size() == 1 ? "Choose and move the cards, change the speedometer" : a.board().name + ", one of " + a.boards.size(), () -> open(BOARD));
+                row("Your dashboard", a.boards.size() == 1 ? "Cards, sides, sizes, camera button and speedometer" : a.board().name + ", one of " + a.boards.size(), () -> open(BOARD));
                 row("Colours and wallpaper", Palette.NAMES[a.look.theme] + ", car " + carColour().toLowerCase(Locale.ROOT) + (a.wall() == 0 ? "" : ", " + Wall.NAMES[a.wall()].toLowerCase(Locale.ROOT)), () -> open(COLOURS));
                 row("Light or dark", MainActivity.THEME_NAMES[a.themeMode()], a::pickTheme);
                 row("Car style", a.carStyle() == CarArt.SEDAN ? "Sedan" : "Hatchback", a::pickCarStyle);
@@ -327,6 +328,10 @@ final class Pages {
                 break;
             case 2:
                 toggle("Dynamic island", "Off leaves just the clock", a.look.text2, sp.getBoolean("island", true), a::setIsland);
+                row("Movement", MainActivity.MOTIONS[Math.max(0, Math.min(3, sp.getInt("islandMotion", 0)))] + (sp.getInt("islandMotion", 0) == 0 ? a.islandMotion() == IslandView.FULL ? ". Everything, on this unit" : ". Calm, on this unit" : ""), a::pickMotion);
+                toggle("Follow the real sound", "The bars move with what is playing. Android asks for the microphone permission for this, but CarDash doesn't use the microphone or keep any sound",
+                        a.look.text2, sp.getBoolean("islandReal", false), a::setFollow);
+                row("Swipes", "On the song: sideways for next or previous, down to open, hold for the player. When open: drag the line to move through the song, up to fold", null);
                 toggle("Calls, messages and turns", "Reads those notifications and shows them on the island. Nothing is stored or sent.",
                         a.look.text2, sp.getBoolean("islandNotes", false), a::setIslandNotes);
                 toggle("Back to Android Auto or CarPlay", "While it runs behind the dashboard, one tap on the island goes back to it", "linkBack", true, a::linkChanged);
@@ -394,8 +399,10 @@ final class Pages {
                 }
                 break;
             case 6:
-                row("Add an app to the rail", "Long-press an app there to change or remove it", a::addDockApp);
-                row("Reset the app rail", "Maps, music, phone and settings", a::resetDock);
+                row("App rail", "Which apps, and in which order", () -> open(RAIL));
+                row("Order of all apps", MainActivity.SORTS[a.appSort()], () -> new AlertDialog.Builder(a, a.dlg()).setTitle("Order of all apps").setSingleChoiceItems(MainActivity.SORTS, a.appSort(), (d, w) -> { d.dismiss(); sp.edit().putInt("appSort", w).apply(); a.listApps(); }).setNegativeButton("Cancel", null).show());
+                int hid = a.hiddenApps().size();
+                row("Hidden apps", hid == 0 ? "None. Long-press an app in All apps to hide it" : hid == 1 ? "1 app" : hid + " apps", a::showHidden);
                 row("System bars", new String[]{"Shown", "Status bar hidden", "All hidden"}[a.barsMode()], a::pickBars);
                 row("Make CarDash the home screen", First.isHome(a) ? "It is" : "It isn't yet. Opens Android's own setting", First.isHome(a) ? a.look.text2 : a.look.warn, () -> {
                     if (!a.tryStart(new Intent(Settings.ACTION_HOME_SETTINGS))) a.startSafe(new Intent(Settings.ACTION_SETTINGS));
@@ -474,7 +481,7 @@ final class Pages {
         final Look L = a.look;
         final boolean sixty = !Pace.usual(), road = sp.getBoolean("roadMove", true), isl = sp.getBoolean("island", true), link = a.car.source() != CarLink.OFF,
                 glass = a.blurOn(), cam = a.dashLayout();
-        toggle("Dynamic island", "Light. Draws only while it changes", L.text2, isl,
+        toggle("Dynamic island", "Light. The music bars are a small patch of the screen", L.text2, isl,
                 on -> { if (on) ask("Dynamic island", load(sixty, road, true, link, glass, cam), null, () -> a.setIsland(true)); else a.setIsland(false); });
         toggle("Moving road", road ? "The biggest cost while driving" : "Off: a still picture of your car", L.text2, road, on -> {
             Runnable r = () -> { sp.edit().putBoolean("roadMove", on).apply(); a.roadChanged(); };
@@ -1682,6 +1689,7 @@ final class Pages {
         }
         row("Speedometer", Board.SPEEDS[b.speed], () -> new AlertDialog.Builder(a, a.dlg()).setTitle("Speedometer")
                 .setSingleChoiceItems(Board.SPEEDS, b.speed, (d, w) -> { d.dismiss(); b.speed = w; a.saveBoards(); }).setNegativeButton("Cancel", null).show());
+        arrangeRows();
         for (int i = 0; i < a.boards.size(); i++) {
             final int n = i;
             final Board o = a.boards.get(i);
@@ -1700,6 +1708,57 @@ final class Pages {
         }, b));
         if (a.boards.size() > 1) row("Delete this one", null, () -> new AlertDialog.Builder(a, a.dlg()).setTitle("Delete " + b.name + "?").setNegativeButton("Cancel", null)
                 .setPositiveButton("Delete", (d, w) -> { a.boards.remove(b); a.sp.edit().putInt("board", 0).apply(); a.saveBoards(); }).show());
+    }
+
+    /** Where the parts of the dashboard stand. The same for every saved dashboard. */
+    private void arrangeRows() {
+        if (!a.port) {
+            row("Sides", MainActivity.SIDES[a.side()], () -> a.pick("Sides", MainActivity.SIDES, a.side(), "side"));
+            if (!a.dashLayout()) row("Width of the cards", MainActivity.WIDTHS[a.cardWide()], () -> a.pick("Width of the cards", MainActivity.WIDTHS, a.cardWide(), "cardWide"));
+        }
+        row("Camera button", MainActivity.CAM_KEYS[a.camKeyAt()], () -> a.pick("Camera button", MainActivity.CAM_KEYS, a.camKeyAt(), "camKey"));
+        row("A tap on the car", MainActivity.CAR_TAPS[a.carTap()], () -> a.pick("A tap on the car", MainActivity.CAR_TAPS, a.carTap(), "carTap"));
+        toggle("Date", "At the top, above the cards", "showDate", true, a::arranged);
+        toggle("GPS, memory and Wi-Fi", "The line at the bottom", "showStatus", true, a::arranged);
+        row("App rail", "Which apps, and in which order", () -> open(RAIL));
+    }
+
+    // ------------------------------------------------------------------ the app rail
+
+    private View railCard() {
+        LinearLayout c = card();
+        c.addView(text("App rail", 26, a.look.text, true));
+        TextView t = text("The apps you use most, always on the screen. Tap one in the list to move it, change it or take it off.", 19, a.look.text2, false);
+        t.setPadding(0, k(14), 0, k(20));
+        c.addView(t);
+        c.addView(new View(a), lp(1, 0, 1f));
+        c.addView(button("Add an app", true, a::addDockApp), new LinearLayout.LayoutParams(MATCH, k(64)));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(MATCH, k(64));
+        p.topMargin = k(12);
+        c.addView(button("Back to the usual apps", false, a::resetDock), p);
+        return c;
+    }
+
+    private void railRows() {
+        List<Integer> l = new ArrayList<>();
+        for (int i = 0; i < MainActivity.SLOTS; i++) { String p = a.sp.getString("dock" + i, null); if (p != null && a.installed(p)) l.add(i); }
+        for (int i = 0; i < l.size(); i++) {
+            final int slot = l.get(i);
+            final boolean first = i == 0, last = i == l.size() - 1;
+            final String name = a.labelOf(a.sp.getString("dock" + slot, ""));
+            row(name, first ? "First" : last ? "Last" : null, () -> {
+                final List<String> n = new ArrayList<>();
+                final List<Runnable> r = new ArrayList<>();
+                if (!first) { n.add(a.port ? "Move left" : "Move up"); r.add(() -> a.moveDock(slot, -1)); }
+                if (!last) { n.add(a.port ? "Move right" : "Move down"); r.add(() -> a.moveDock(slot, 1)); }
+                n.add("Change it to another app"); r.add(() -> a.pickDock(slot));
+                n.add("Take it off"); r.add(() -> { a.sp.edit().remove("dock" + slot).apply(); a.buildDock(); });
+                new AlertDialog.Builder(a, a.dlg()).setTitle(name).setItems(n.toArray(new String[0]), (d, w) -> r.get(w).run()).setNegativeButton("Cancel", null).show();
+            });
+        }
+        row("Camera button", MainActivity.CAM_KEYS[a.camKeyAt()], () -> a.pick("Camera button", MainActivity.CAM_KEYS, a.camKeyAt(), "camKey"));
+        toggle("Microphone", "Voice control", a.look.text2, a.sp.getBoolean("voiceKey", false), a::setVoiceKey);
+        row("All apps and settings", "Always at the end", null);
     }
 
     private static String cardNames(Board b) {

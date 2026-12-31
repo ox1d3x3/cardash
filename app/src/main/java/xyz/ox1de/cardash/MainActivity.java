@@ -269,6 +269,17 @@ public class MainActivity extends Activity {
         island.host = new IslandHost();
         island.enabled = sp.getBoolean("island", true);
         unit = new Unit(this);
+        ViewGroup over = (ViewGroup) island.getParent();
+        over.addView(island.beat = new BeatView(this), over.indexOfChild(island) + 1, new FrameLayout.LayoutParams(1, 1));
+        island.setMotion(islandMotion());
+        camKey = new ImageButton(this);
+        camKey.setImageResource(R.drawable.ic_cam);
+        camKey.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        camKey.setContentDescription("Dash cam");
+        camKey.setOnClickListener(v -> openCam());
+        camKey.setOnLongClickListener(v -> { showCamSettings(); return true; });
+        Anim.press(camKey, 0.88f);
+        ((ViewGroup) statusBox.getParent()).addView(camKey, 1);
         pages = new Pages(this);
         // Android keeps a CarDash opened by its icon apart from the one that is the home screen. Two would fight over
         // the plug, the camera and the sound, so the earlier one goes
@@ -369,10 +380,10 @@ public class MainActivity extends Activity {
         grid.setAdapter(gridAdapter);
         grid.setOnItemClickListener((p, v, pos, id) -> {
             hideDrawer();
-            launch(apps.get(pos).pkg);
+            launch(shownApps.get(pos).pkg);
         });
         grid.setOnItemLongClickListener((p, v, pos, id) -> {
-            openAppInfo(apps.get(pos).pkg);
+            appMenu(shownApps.get(pos));
             return true;
         });
 
@@ -406,8 +417,7 @@ public class MainActivity extends Activity {
         First.hook(this);
         try { cm.registerDefaultNetworkCallback(netCb); } catch (Exception ignored) { }
 
-        buildDock();
-        loadApps(null);
+        loadApps(null);          // applyOrientation above has just built the rail
 
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,
@@ -505,6 +515,7 @@ public class MainActivity extends Activity {
         resumed = inFront = false;
         Diag.log("life", "onPause (another app or the screen took over)");
         drive.setActive(false);
+        syncIsland();
         hideSaver();
         closeCam(); // leaving home: give the Wi-Fi back
         ui.removeCallbacks(linkCheck);
@@ -602,12 +613,13 @@ public class MainActivity extends Activity {
             return;
         }
         if (code == REQ_MIC) { if (res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED) setVoiceKey(true); return; }
+        if (code == REQ_BARS) { if (res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED) setFollow(true); return; }
         if (code == REQ_CAPS) { if (tyreFeed.on() && resumed) { tyreFeed.stop(); tyreFeed.start(); } tyresChanged(); return; }
         if (code == REQ_BT) { if (res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED) car.find(); return; }
         if (resumed) startLocation();
     }
 
-    static final int REQ_BT = 61, REQ_MIC = 62, REQ_CAPS = 63;
+    static final int REQ_BT = 61, REQ_MIC = 62, REQ_CAPS = 63, REQ_BARS = 64;
 
     // ------------------------------------------------------------------ layout
 
@@ -662,35 +674,54 @@ public class MainActivity extends Activity {
         boolean road = shown == 0;                 // no cards at all: the road takes their room
         tight = dash || bd.has(Board.MUSIC) && shown > 2;
         final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT, WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
-        int cards = dk(dash ? 560 : 398), rail = dk(92), gap = dk(18), edge = dk(20), top = dk(70);
+        int cards = dk(dash ? 560 : CARD_WIDE[cardWide()]), rail = dk(92), gap = dk(18), edge = dk(20), top = dk(70);
 
         FrameLayout.LayoutParams box = (FrameLayout.LayoutParams) carBox.getLayoutParams();
-        box.width = port ? MATCH : road ? sw - rail - edge : sw - cards - gap - rail - edge + dk(28);
+        boolean left = !port && cardsLeft(), railL = !port && railLeft(), apart = left != railL && !road;   // apart: the rail lies over the road's outer side
+        box.width = port ? MATCH : road ? sw - rail - edge : apart ? sw - cards - edge + dk(28) : sw - cards - gap - rail - edge + dk(28);
+        boolean flip = road ? railL : left;
+        box.gravity = Gravity.TOP | (flip ? Gravity.RIGHT : Gravity.LEFT);
+        drive.setSide(flip, apart ? rail + edge : 0);
         box.height = port ? Math.round(sh * (road ? 0.86f : 0.45f)) : MATCH;
         carBox.setLayoutParams(box);
         drive.setFadeBottom(port);
         padScene();
 
         content.setOrientation(port ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
-        content.setPadding(port ? edge : dk(36), dk(14), edge, port ? edge : dk(24));
+        View[] order = railL ? left ? new View[]{dock, rightCol, drivePanel} : new View[]{dock, drivePanel, rightCol}
+                : left ? new View[]{rightCol, drivePanel, dock} : new View[]{drivePanel, rightCol, dock};
+        if (content.getChildAt(0) != order[0] || content.getChildAt(1) != order[1]) { content.removeAllViews(); for (View v : order) content.addView(v); }
+        content.setPadding(port || order[0] != drivePanel ? edge : dk(36), dk(14), order[2] == drivePanel ? dk(36) : edge, port ? edge : dk(24));
         LinearLayout.LayoutParams a = port ? new LinearLayout.LayoutParams(MATCH, 0, 42f) : new LinearLayout.LayoutParams(0, MATCH, 1f);
         a.topMargin = port ? top : dk(8);
+        a.leftMargin = order[0] == drivePanel ? 0 : dk(30);
         drivePanel.setLayoutParams(a);
         LinearLayout.LayoutParams b = port ? new LinearLayout.LayoutParams(MATCH, 0, 58f) : new LinearLayout.LayoutParams(cards, MATCH);
         b.topMargin = port ? dk(16) : top;
+        b.leftMargin = order[1] == rightCol && order[0] == dock ? gap : 0;
         rightCol.setLayoutParams(b);
         vis(rightCol, !road);
         LinearLayout.LayoutParams d = port ? new LinearLayout.LayoutParams(MATCH, rail) : new LinearLayout.LayoutParams(rail, MATCH);
         d.topMargin = port ? dk(16) : top;
-        d.leftMargin = port ? 0 : gap;
+        d.leftMargin = port || railL ? 0 : gap;
         dock.setLayoutParams(d);
         dock.setOrientation(port ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
 
         FrameLayout.LayoutParams dt = (FrameLayout.LayoutParams) dateBox.getLayoutParams();
         dt.topMargin = dk(14);
-        dt.rightMargin = edge;
+        dt.rightMargin = dt.leftMargin = edge;
+        dt.gravity = Gravity.TOP | (left ? Gravity.LEFT : Gravity.RIGHT);
         dt.height = dk(52);
         dateBox.setLayoutParams(dt);
+        showDate();
+        vis(statusBox, sp.getBoolean("showStatus", true));
+        int ck = dp(46);
+        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(ck, ck);
+        cl.leftMargin = sp.getBoolean("showStatus", true) ? dk(10) : 0;
+        camKey.setLayoutParams(cl);
+        camKey.setPadding(dp(11), dp(11), dp(11), dp(11));
+        vis(camKey, camKeyAt() == 0 || camKeyAt() == 2);
+        padDrawer();
 
         // fixed widths for text that changes while driving: a new number is a redraw, never a layout pass
         boolean ring = bd.speed == Board.RING;
@@ -704,7 +735,11 @@ public class MainActivity extends Activity {
         vis(headingTv, !ring);
         FrameLayout.LayoutParams sg = (FrameLayout.LayoutParams) sign.getLayoutParams();       // beside the speed, clear of its widest number
         sg.width = sg.height = dk(78);
-        sg.leftMargin = ring ? dk(244) : speedTv.getLayoutParams().width + dk(10);
+        sg.leftMargin = left ? 0 : ring ? dk(244) : speedTv.getLayoutParams().width + dk(10);
+        ((FrameLayout.LayoutParams) speedBox.getLayoutParams()).leftMargin = left ? dk(88) : 0;      // cards on the left: the speed goes to the far side, clear of the island
+        ((LinearLayout.LayoutParams) findViewById(R.id.speedSlot).getLayoutParams()).gravity = left ? Gravity.RIGHT : Gravity.LEFT;
+        ((FrameLayout.LayoutParams) greetBox.getLayoutParams()).gravity = Gravity.TOP | (left ? Gravity.RIGHT : Gravity.LEFT);
+        ((LinearLayout) greetBox).setGravity(left ? Gravity.RIGHT : Gravity.LEFT);
         sg.topMargin = dk(ring ? 140 : 22);
         sign.setLayoutParams(sg);
         gauge.style = bd.speed;
@@ -757,6 +792,108 @@ public class MainActivity extends Activity {
         buildCarTiles();
         placeVolume();
         content.requestLayout();
+    }
+
+    // ---- where things stand: the owner's own arrangement
+
+    static final int[] CARD_WIDE = {348, 398, 460};
+    static final String[] WIDTHS = {"Narrow, more road", "Standard", "Wide, bigger cards"};
+    static final String[] SIDES = {"Cards and apps on the right", "Cards and apps on the left", "Cards on the right, apps on the left", "Cards on the left, apps on the right"};
+    static final String[] CAM_KEYS = {"At the bottom, beside the GPS line", "On the app rail", "Both", "Nowhere"};
+    static final String[] CAR_TAPS = {"Nothing", "Opens the dash cam", "Opens the car's readings", "Turns the car: from behind or from above"};
+    ImageButton camKey;
+
+    private int choice(String key, int def, int n) { return Math.max(0, Math.min(n - 1, sp.getInt(key, def))); }
+    int side() { return choice("side", 0, SIDES.length); }
+    boolean cardsLeft() { return side() == 1 || side() == 3; }
+    boolean railLeft() { return side() == 1 || side() == 2; }
+    int cardWide() { return choice("cardWide", 1, CARD_WIDE.length); }
+    int camKeyAt() { return choice("camKey", 0, CAM_KEYS.length); }
+    /** Whoever had switched the camera on by hand before v4.17 keeps it. */
+    int carTap() { return choice("carTap", sp.getBoolean("camTapCar", false) ? 1 : 0, CAR_TAPS.length); }
+
+    void tapCar() {
+        int t = carTap();
+        if (t == 1) openCam();
+        else if (t == 2) pages.open(cardPage);
+        else if (t == 3) { sp.edit().putInt("carView", carView() == DriveView.REAR ? DriveView.TOP : DriveView.REAR).apply(); applyCar(); }
+    }
+
+    void showDate() { dateBox.setVisibility(drawerOpen ? View.INVISIBLE : sp.getBoolean("showDate", true) ? View.VISIBLE : View.GONE); }
+
+    /** The drawer stops at the rail, which already clears the unit's own bar on that side. */
+    void padDrawer() {
+        boolean l = !port && railLeft();
+        drawer.setPadding(l ? 0 : mainView.getPaddingLeft(), mainView.getPaddingTop(), l ? mainView.getPaddingRight() : 0, 0);
+    }
+
+    /** Picks one of a few and lays the dashboard out again. */
+    void pick(String title, String[] names, int now, String key) {
+        new AlertDialog.Builder(this, dlg()).setTitle(title).setSingleChoiceItems(names, now, (d, w) -> {
+            d.dismiss();
+            sp.edit().putInt(key, w).apply();
+            arranged();
+        }).setNegativeButton("Cancel", null).show();
+    }
+
+    void arranged() { applyLayout(); buildDock(); }
+
+    // ---- all apps: their order, and the ones that needn't be seen
+
+    static final String[] SORTS = {"A to Z", "Most used first", "Last used first"};
+    final List<AppEntry> shownApps = new ArrayList<>();
+    int appSort() { return choice("appSort", 0, SORTS.length); }
+    Set<String> hiddenApps() { return sp.getStringSet("appHide", new HashSet<>()); }
+
+    /** Fills the drawer again. What CarDash counts for this stays on the unit. */
+    void listApps() {
+        Set<String> hide = hiddenApps();
+        shownApps.clear();
+        for (AppEntry e : apps) if (!hide.contains(e.pkg)) shownApps.add(e);
+        int s = appSort();
+        if (s != 0 && booster != null) {
+            final Map<String, Long> at = new HashMap<>();
+            for (AppEntry e : shownApps) at.put(e.pkg, s == 1 ? booster.opened(e.pkg) : booster.lastOpened(e.pkg));
+            Collections.sort(shownApps, (x, y) -> Long.compare(at.get(y.pkg), at.get(x.pkg)));       // stable: the rest stays A to Z
+        }
+        if (gridAdapter != null) gridAdapter.notifyDataSetChanged();
+    }
+
+    void hideApp(String pkg, boolean on) {
+        Set<String> h = new HashSet<>(hiddenApps());
+        if (on) h.add(pkg); else h.remove(pkg);
+        sp.edit().putStringSet("appHide", h).apply();
+        listApps();
+    }
+
+    void appMenu(final AppEntry e) {
+        new AlertDialog.Builder(this, dlg()).setTitle(e.label).setItems(new String[]{"Put it on the app rail", "Hide it here", "App info and uninstall"}, (d, w) -> {
+            if (w == 2) { openAppInfo(e.pkg); return; }
+            if (w == 1) { hideApp(e.pkg, true); toast("Hidden. Show it again in Settings, Apps and screen"); return; }
+            for (int i = 0; i < SLOTS; i++) if (e.pkg.equals(sp.getString("dock" + i, null))) { toast("It is there already"); return; }
+            for (int i = 0; i < SLOTS; i++) {
+                String p = sp.getString("dock" + i, null);
+                if (p == null || !byPkg.containsKey(p)) { sp.edit().putString("dock" + i, e.pkg).apply(); buildDock(); return; }
+            }
+            toast("The app rail is full. Take one off first");
+        }).setNegativeButton("Cancel", null).show();
+    }
+
+    void showHidden() {
+        final List<AppEntry> l = new ArrayList<>();
+        for (AppEntry e : apps) if (hiddenApps().contains(e.pkg)) l.add(e);
+        if (l.isEmpty()) { toast("No app is hidden. Long-press one in All apps to hide it"); return; }
+        new AlertDialog.Builder(this, dlg()).setTitle("Tap an app to show it again").setAdapter(appListAdapter(l, null), (d, w) -> hideApp(l.get(w).pkg, false)).setNegativeButton("Close", null).show();
+    }
+
+    /** Swaps an app on the rail with the next one in that direction. */
+    void moveDock(int slot, int by) {
+        int to = slot + by;
+        while (to >= 0 && to < SLOTS && sp.getString("dock" + to, null) == null) to += by;
+        if (to < 0 || to >= SLOTS) return;
+        String a = sp.getString("dock" + slot, null), b = sp.getString("dock" + to, null);
+        sp.edit().putString("dock" + slot, b).putString("dock" + to, a).apply();
+        buildDock();
     }
 
     // ---- the owner's own dashboards: which cards, in which order, and the look of the speed
@@ -880,7 +1017,7 @@ public class MainActivity extends Activity {
         }
         if (mainView.getPaddingTop() != t || mainView.getPaddingBottom() != b || mainView.getPaddingLeft() != l || mainView.getPaddingRight() != r) {
             mainView.setPadding(l, t, r, b);
-            drawer.setPadding(l, t, 0, 0);   // it stops at the rail, which already clears the nav bar
+            padDrawer();
             page.setPadding(l, t, r, b);
             island.setTranslationY(t);
         }
@@ -976,7 +1113,7 @@ public class MainActivity extends Activity {
                     byPkg.putAll(fresh);
                     final Collator col = Collator.getInstance();
                     Collections.sort(apps, (a, b) -> col.compare(a.label, b.label));
-                    gridAdapter.notifyDataSetChanged();
+                    listApps();
                     buildDock();
                     shareLabels();
                 });
@@ -1244,6 +1381,7 @@ public class MainActivity extends Activity {
                 int was = Pace.heat.level;
                 if (!resumed || !Pace.heat.look(t)) return;
                 int now = Pace.heat.level;
+                island.setMotion(islandMotion());
                 Diag.log("perf", "heat " + Math.round(t) + " \u00b0C: " + (now == Heat.FINE ? "as usual again" : now == Heat.WARM ? "drawing less" : "the road stands still"));
                 if (now == Heat.HOT) toast("This unit is very hot, so the road stands still until it cools down");
                 if (was == Heat.HOT || now == Heat.HOT) roadChanged();
@@ -1533,6 +1671,7 @@ public class MainActivity extends Activity {
         boolean p = ctl != null && isPlaying(ctl);
         if (saver != null) saver.setMedia(ctl != null && !needAccess, p);
         feedIsland();
+        syncIsland();
         if (widgetView != null) { ui.removeCallbacks(ticker); return; }
         if (p != lastPlaying) Diag.log("media", p ? "playing" : "paused / stopped");
         if (p != lastPlaying || !iconsInit) {
@@ -1766,7 +1905,7 @@ public class MainActivity extends Activity {
                 phonePkg = ph;
                 appsLoaded = true;
                 appsLoading = false;
-                gridAdapter.notifyDataSetChanged();
+                listApps();
                 buildDock();
                 shareLabels();
                 linkApps = null;
@@ -1826,6 +1965,7 @@ public class MainActivity extends Activity {
     /** The road scene animates only while it can actually be seen. */
     void syncDriveActive() {
         drive.setActive(resumed && !wallOn && !saverOn && !drawerOpen && !camOpen && !pages.isOpen());
+        syncIsland();
     }
 
     boolean installed(String pkg) {
@@ -2061,11 +2201,13 @@ public class MainActivity extends Activity {
         if (!appsLoaded) loadApps(null);
         // the drawer leaves the rail on screen: its apps key closes it again
         FrameLayout.LayoutParams dl = (FrameLayout.LayoutParams) drawer.getLayoutParams();
-        int right = port ? 0 : dock.getWidth() + dk(20) + mainView.getPaddingRight();
+        int beside = port ? 0 : dock.getWidth() + dk(20) + (railLeft() ? mainView.getPaddingLeft() : mainView.getPaddingRight());
+        int left = railLeft() ? beside : 0, right = beside - left;
+        if (appSort() != 0) listApps();
         int below = port ? dock.getHeight() + dk(20) + mainView.getPaddingBottom() : 0;
-        if (dl.bottomMargin != below || dl.rightMargin != right) { dl.bottomMargin = below; dl.rightMargin = right; drawer.setLayoutParams(dl); }
+        if (dl.bottomMargin != below || dl.rightMargin != right || dl.leftMargin != left) { dl.bottomMargin = below; dl.leftMargin = left; dl.rightMargin = right; drawer.setLayoutParams(dl); }
         drawerOpen = true;
-        dateBox.setVisibility(View.INVISIBLE);   // the drawer's own keys sit there
+        showDate();                              // hidden: the drawer's own keys sit there
         dockForDrawer(true);
         blurBehind(true);
         drawer.animate().cancel();
@@ -2083,7 +2225,7 @@ public class MainActivity extends Activity {
     void hideDrawer() {
         if (!drawerOpen) return;
         drawerOpen = false;
-        dateBox.setVisibility(View.VISIBLE);
+        showDate();
         dockForDrawer(false);
         blurBehind(false);
         drawer.animate().cancel();
@@ -2100,8 +2242,8 @@ public class MainActivity extends Activity {
     }
 
     class AppAdapter extends BaseAdapter {
-        @Override public int getCount() { return apps.size(); }
-        @Override public Object getItem(int p) { return apps.get(p); }
+        @Override public int getCount() { return shownApps.size(); }
+        @Override public Object getItem(int p) { return shownApps.get(p); }
         @Override public long getItemId(int p) { return p; }
 
         @Override public View getView(int p, View v, ViewGroup parent) {
@@ -2125,7 +2267,7 @@ public class MainActivity extends Activity {
                 l.addView(tv, lp);
                 v = l;
             }
-            AppEntry e = apps.get(p);
+            AppEntry e = shownApps.get(p);
             LinearLayout l = (LinearLayout) v;
             if (l.getTag() != look) { // recycled view from the other theme
                 l.setTag(look);
@@ -2200,7 +2342,7 @@ public class MainActivity extends Activity {
             keys.add(b);
         }
         if (sp.getBoolean("voiceKey", false)) keys.add(sysKey(R.drawable.ic_mic, "Voice control", v -> { if (drawerOpen) hideDrawer(); talk(); }, null));
-        keys.add(sysKey(R.drawable.ic_cam, "Dash cam", v -> { if (drawerOpen) hideDrawer(); openCam(); }, v -> { showCamSettings(); return true; }));
+        if (camKeyAt() == 1 || camKeyAt() == 2) keys.add(sysKey(R.drawable.ic_cam, "Dash cam", v -> { if (drawerOpen) hideDrawer(); openCam(); }, v -> { showCamSettings(); return true; }));
         allBtn = sysKey(R.drawable.ic_grid, "All apps", v -> { if (drawerOpen) hideDrawer(); else showDrawer(); }, v -> { addDockApp(); return true; });
         dockForDrawer(drawerOpen);
         keys.add(allBtn);
@@ -2609,6 +2751,11 @@ public class MainActivity extends Activity {
         @Override public void islandOpenPlayer() { openPlayer(); }
         @Override public void islandClock() { if (drawerOpen) hideDrawer(); pages.close(); showSaver(true); }
         @Override public void islandBackToLink() { openLink(); }
+        @Override public void islandSettings() { pages.section = 2; pages.open(Pages.SETTINGS); }
+        @Override public void islandSeek(float p) {
+            if (ctl == null || duration <= 0) return;
+            ctl.getTransportControls().seekTo((long) (p * duration));
+        }
         @Override public void islandHush() { hushVoice(); }
         @Override public void islandOpenHealth() { warnSeen = warnKey(); watchCar(); pages.open(warnSeen >= 100 ? Pages.TYRES : Pages.HEALTH); }
         @Override public void islandOpenCar() { pages.open(Pages.CAR); }
@@ -2674,6 +2821,45 @@ public class MainActivity extends Activity {
         sp.edit().putBoolean("island", on).apply();
         island.enabled = on;
         island.update();
+    }
+
+    static final String[] MOTIONS = {"Automatic", "Everything moves", "Calm", "Still"};
+    static final String[] MOTIONS_ABOUT = {"Automatic", "Everything moves. For a stronger unit", "Calm. The bars move a little slower, no glow", "Still. The bars stand still"};
+    final Sound sound = new Sound();
+
+    int islandMotion() {
+        int m = choice("islandMotion", 0, MOTIONS.length);
+        return m == 0 ? unit.tier == Unit.LIGHT ? IslandView.CALM : IslandView.FULL : m - 1;
+    }
+
+    void pickMotion() {
+        new AlertDialog.Builder(this, dlg()).setTitle("Movement on the island").setSingleChoiceItems(MOTIONS_ABOUT, choice("islandMotion", 0, MOTIONS.length), (d, w) -> {
+            d.dismiss();
+            sp.edit().putInt("islandMotion", w).apply();
+            island.setMotion(islandMotion());
+            syncIsland();
+        }).setNegativeButton("Cancel", null).show();
+    }
+
+    /** The bars move, and listen, only while they can be seen. */
+    void syncIsland() {
+        boolean up = resumed && !saverOn && !camOpen;
+        island.setAwake(up);
+        boolean want = up && island.enabled && island.playing && island.moves() != IslandView.STILL && sp.getBoolean("islandReal", false)
+                && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+        if (!sound.turn(want)) {
+            sp.edit().putBoolean("islandReal", false).apply();
+            toast("This unit doesn't let apps follow the sound. The bars move by themselves");
+        }
+    }
+
+    void setFollow(boolean on) {
+        if (on && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_BARS);
+            return;
+        }
+        sp.edit().putBoolean("islandReal", on).apply();
+        syncIsland();
     }
 
     void setIslandNotes(boolean on) {
@@ -3622,9 +3808,17 @@ public class MainActivity extends Activity {
         tileName[t].setTextColor(look.text2);
     }
 
+    private boolean carWas;
+    private long carSaid;
+
     /** The car card and the island's door warning. Runs only when a reading changed. */
     void renderCar() {
         if (look == null || carLine == null || car == null) return;
+        if (car.live != carWas) {
+            carWas = car.live;
+            long now = SystemClock.elapsedRealtime();
+            if (carWas && (carSaid == 0 || now - carSaid > 5 * 60_000)) { carSaid = now; island.flash(R.drawable.ic_check, "Car connected", IslandView.GREEN); }
+        }
         String open = car.live ? openDoors() : null;
         int col = look.text;
         String line, note = null, due = serviceDue();
@@ -3841,6 +4035,8 @@ public class MainActivity extends Activity {
         tyreBox.setForeground(L.rippleRect(dk(36)));
         renderTyres();
         statusBox.setBackground(L.card(dp(23)));
+        camKey.setBackground(new android.graphics.drawable.RippleDrawable(L.csl(L.ripple), L.card(dp(23)), null));
+        camKey.setImageTintList(L.csl(L.text));
         dock.setBackground(L.card(dk(46)));
         gauge.track = L.track;
         gauge.on = L.accent;
@@ -3899,6 +4095,7 @@ public class MainActivity extends Activity {
         renderCar();
         pages.refresh();
         if (gridAdapter != null) { gridAdapter.notifyDataSetChanged(); buildDock(); }
+
     }
 
     void pickTheme() {
@@ -3992,7 +4189,7 @@ public class MainActivity extends Activity {
         screen.setStroke(Math.max(1, dp(1)), 0xFF23262C);
         camTile.setBackground(screen);
 
-        drive.setOnClickListener(v -> { if (sp.getBoolean("camTapCar", true)) openCam(); });
+        drive.setOnClickListener(v -> tapCar());
         camTile.setOnClickListener(v -> openCam());
         reg(wakeRx, new IntentFilter(Intent.ACTION_SCREEN_ON));
         camTile.setOnLongClickListener(v -> { showCamSettings(); return true; });
@@ -4141,6 +4338,7 @@ public class MainActivity extends Activity {
         hideDrawer();
         ui.removeCallbacks(idleR);
         drive.setActive(false);
+        syncIsland();
         camHasFailed = false;
         camLive.setVisibility(camPlayingNow ? View.VISIBLE : View.GONE);
         if (camPlayingNow) camStatus.setVisibility(View.GONE); else setCamStatus("Connecting…");
@@ -4475,7 +4673,7 @@ public class MainActivity extends Activity {
 
     void showCamSettings() {
         final String ssid = sp.getString("camSsid", ""), seen = sp.getString("camSsidSeen", ""), model = sp.getString("camModel", "");
-        final boolean smooth = sp.getBoolean("camSmooth", true), tapCar = sp.getBoolean("camTapCar", true);
+        final boolean smooth = sp.getBoolean("camSmooth", true);
         final List<String> labels = new ArrayList<>();
         final List<Runnable> acts = new ArrayList<>();
         labels.add("Open live view");
@@ -4506,8 +4704,10 @@ public class MainActivity extends Activity {
                         + "network up all the time. Then set the option above to \"connect anyway\" and test whether Android Auto stays smooth.")
                 .setPositiveButton("OK", (d, w) -> showCamSettings())
                 .show());
-        labels.add("Tap the car to open:  " + (tapCar ? "on" : "off"));
-        acts.add(() -> { sp.edit().putBoolean("camTapCar", !tapCar).apply(); showCamSettings(); });
+        labels.add("A tap on the car:  " + CAR_TAPS[carTap()]);
+        acts.add(() -> pick("A tap on the car", CAR_TAPS, carTap(), "carTap"));
+        labels.add("Camera button:  " + CAM_KEYS[camKeyAt()]);
+        acts.add(() -> pick("Camera button", CAM_KEYS, camKeyAt(), "camKey"));
         labels.add("Last connection log…" + (model.isEmpty() ? "" : "   (last camera: " + model + ")"));
         acts.add(this::showCamLog);
         new AlertDialog.Builder(this, dlg())
@@ -4720,6 +4920,7 @@ public class MainActivity extends Activity {
                 })
                 .start();
         drive.setActive(false);
+        syncIsland();
     }
 
     void hideSaver() {
@@ -5355,7 +5556,7 @@ public class MainActivity extends Activity {
     /** Largest size up to greetNamePx that fits the slot on one line (long names shrink, then ellipsize). */
     void fitGreetName() {
         float px = greetNamePx > 0 ? greetNamePx : dp(40);
-        int avail = dk(port ? 560 : dashLayout() ? 440 : 520);   // short of the island and the cards
+        int avail = dk(port ? 560 : cardsLeft() ? railLeft() ? 360 : 270 : railLeft() ? 260 : dashLayout() ? 440 : 520);   // short of the island and the cards
         android.text.TextPaint tp = new android.text.TextPaint(greetName.getPaint());
         tp.setTextSize(px);
         float w = tp.measureText(greetName.getText().toString());

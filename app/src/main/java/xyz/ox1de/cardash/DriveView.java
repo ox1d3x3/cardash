@@ -85,6 +85,7 @@ public class DriveView extends View {
 
     public DriveView(Context c, AttributeSet a) {
         super(c, a);
+        frames.lead = true;
         lane.setStyle(Paint.Style.FILL);
         edge.setStyle(Paint.Style.FILL);
         beam.setStyle(Paint.Style.FILL);
@@ -219,6 +220,17 @@ public class DriveView extends View {
         if (f == rear.fadeBottom) return;
         rear.fadeBottom = f;
         rear.groundDay = rear.groundNight = null;
+        invalidate();
+    }
+
+    /** Where the cards stand, and how much of the scene's outer side lies under the app rail. */
+    void setSide(boolean flip, int under) {
+        if (rear.flip == flip && rear.under == under) return;
+        rear.flip = flip;
+        rear.under = under;
+        if (getWidth() == 0) return;                 // not laid out yet: the first layout takes it along
+        layoutGeometry();
+        rebuildCar();
         invalidate();
     }
 

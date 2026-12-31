@@ -24,7 +24,7 @@ import android.widget.FrameLayout;
  *  night: stars twinkle at 12 fps (this view only), a shooting star at full rate while it flies
  *  hidden / paused / top-down view: nothing at all
  */
-public class SkyView extends FrameLayout {
+public class SkyView extends FrameLayout implements Pace.Rider {
 
     RearScene scene;
     float n = -1;            // 0 day .. 1 night
@@ -61,6 +61,8 @@ public class SkyView extends FrameLayout {
     void setRunning(boolean r) {
         if (r == running) return;
         running = r;
+        Pace.riders.remove(this);
+        if (r) Pace.riders.add(this);
         updateTicker();
         if (r) invalidate();
     }
@@ -81,10 +83,10 @@ public class SkyView extends FrameLayout {
         @Override public void doFrame(long nanos) {
             if (!ticking) return;
             long next = 30;
-            if (strip.w > 0) {
+            if (Pace.leading()) next = 300;             // the road is drawing: the clouds move in its frames
+            else if (strip.w > 0) {
                 float speed = strip.w * 0.012f / 1000f;                     // px per ms (~5 px a second)
-                float x = ((SystemClock.uptimeMillis() - cloudT0) * speed) % strip.w - strip.w;
-                if (x != lastX) { lastX = x; strip.setTranslationX(x); }   // sub-pixel step, filtered: it glides
+                drift(speed);
                 // ~0.16 px steps (30 a second); on a slow unit 0.5 px steps (10 a second): each move
                 // redraws the whole screen there, and soft clouds still glide at half a pixel
                 float step = Pace.half() ? 0.5f : 0.16f;
@@ -94,6 +96,22 @@ public class SkyView extends FrameLayout {
             Choreographer.getInstance().postFrameCallbackDelayed(this, next);
         }
     };
+
+    private void drift(float speed) {
+        float x = ((SystemClock.uptimeMillis() - cloudT0) * speed) % strip.w - strip.w;
+        if (x != lastX) { lastX = x; strip.setTranslationX(x); }   // sub-pixel step, filtered: it glides
+    }
+
+    private long twinkled;
+
+    /** One picture for the road, the clouds and the stars, instead of one each. */
+    @Override public void onRoadFrame(long now) {
+        if (!running) return;
+        if (ticking && strip.w > 0) drift(strip.w * 0.012f / 1000f);
+        if (starry && SystemClock.uptimeMillis() - twinkled >= 125) invalidate();
+    }
+
+    private boolean starry;
 
     void updateTicker() {
         if (strip == null) return;   // still constructing
@@ -117,6 +135,7 @@ public class SkyView extends FrameLayout {
     @Override
     protected void onDetachedFromWindow() {
         ticking = false;
+        Pace.riders.remove(this);
         Choreographer.getInstance().removeFrameCallback(tick);
         removeCallbacks(twinkleR);
         super.onDetachedFromWindow();
@@ -130,15 +149,20 @@ public class SkyView extends FrameLayout {
         if (sc == null || n < 0) return;
         long now = SystemClock.uptimeMillis();
         sc.drawSky(c, n, now);
+        twinkled = now;
+        starry = false;
         if (!running) return;
         if (sc.shooting(now)) postInvalidateOnAnimation();          // a shooting star: full rate while it flies
         else if (sc.starsVisible(n)) {                              // twinkle: a slow fade, 12 fps is plenty (8 on a slow unit)
             removeCallbacks(twinkleR);                              // one pending redraw at most, never a pile-up
+            starry = true;
             postDelayed(twinkleR, Pace.half() ? 125 : 83);
         }
     }
 
-    final Runnable twinkleR = this::invalidate;
+    final Runnable twinkleR = new Runnable() {
+        @Override public void run() { if (Pace.leading() && !(scene != null && scene.shooting(SystemClock.uptimeMillis()))) postDelayed(this, 300); else invalidate(); }
+    };
 
     // The strip is laid out here, directly, at its own size (twice the sky's width): setting its
     // layout params from inside a layout pass forced a second layout of the whole screen.

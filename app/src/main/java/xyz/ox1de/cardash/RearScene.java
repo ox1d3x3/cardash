@@ -125,6 +125,9 @@ final class RearScene {
     float syH(float y, float z) { return hY + D * (1f - y / HC) / z; }
 
     /** @return the car scale (px per artwork unit). */
+    boolean flip;            // the cards stand on the left: the scene melts away there instead
+    float under;             // px on the outer side that lie under the app rail
+
     float layout(int vw, int vh, int padTop, int padBottom, boolean lightTheme, int bgColor, float density) {
         w = vw; h = vh; top = padTop; bottom = vh - padBottom;
         light = lightTheme;
@@ -133,7 +136,7 @@ final class RearScene {
         float availH = bottom - top;
         // The scene has no frame: it runs off the screen on the left and melts into the dashboard's own
         // colour on the right, under the car. So the car stands a little left of the middle.
-        cx = w * 0.47f;
+        cx = flip ? w * 0.53f - under / 2 : w * 0.47f + under / 2;
         s = Math.min(w * 0.578f / CarArt.RW, availH * 0.46f / CarArt.RH);
         yG = bottom - availH * 0.115f;
         hY = top + availH * 0.464f;           // horizon: room above it for the speed
@@ -144,8 +147,8 @@ final class RearScene {
         carT = yG - CarArt.R_GROUND * s;
         zNear = D / Math.max(1f, h - hY) * 0.98f;   // the road runs off the bottom of the view
         glowR = 40f * s;
-        fadeL = w * 0.564f;
-        fade.setShader(new LinearGradient(fadeL, 0, w * 0.97f, 0, bg & 0x00FFFFFF, bg, Shader.TileMode.CLAMP));
+        fadeL = flip ? w * 0.436f : w * 0.564f;
+        fade.setShader(new LinearGradient(fadeL, 0, w * (flip ? 0.03f : 0.97f), 0, bg & 0x00FFFFFF, bg, Shader.TileMode.CLAMP));
 
         // lane paint and road edges fade in out of the haze
         Shader fadeIn = new LinearGradient(0, hY, 0, hY + D * 0.35f, 0x00FFFFFF, 0xFFFFFFFF, Shader.TileMode.CLAMP);
@@ -201,7 +204,7 @@ final class RearScene {
         b = Bitmap.createBitmap(Math.max(1, Math.round(w)), Math.max(1, Math.round(h) - groundY), Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(b);
         c.translate(0, -groundY);
-        c.drawRect(0, hY, w, h, night ? groundN : groundD);
+        c.drawRect(0, groundY, w, h, night ? groundN : groundD);
         c.drawPath(roadPath, night ? roadN : roadD);
         edge.setAlpha(night ? 130 : 200);
         c.drawPath(edgePath, edge);
@@ -211,6 +214,7 @@ final class RearScene {
             p.setShader(new LinearGradient(0, h - D * 0.28f, 0, h, bg & 0x00FFFFFF, bg, Shader.TileMode.CLAMP));
             c.drawRect(0, h - D * 0.28f, w, h, p);
         }
+        b.setHasAlpha(false);      // nothing shines through: the screen chip copies it instead of blending it
         b.prepareToDraw();
         if (night) groundNight = b; else groundDay = b;
         return b;
@@ -224,6 +228,7 @@ final class RearScene {
     /** Paint the sky layers once per size. */
     void buildSky() {
         int sw = Math.max(1, Math.round(w)), sh = Math.max(1, Math.round(skyH + 4));
+        sunX = moonX = w * (flip ? 0.40f : 0.60f);
         if (skyDay != null && sw == skyW && sh == skyHt) return;
         skyW = sw; skyHt = sh;
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -319,11 +324,13 @@ final class RearScene {
         }
         p.setShader(null);
         clouds.prepareToDraw();
+        skyDay.setHasAlpha(false);
+        skyNight.setHasAlpha(false);
         skyDay.prepareToDraw();
         skyNight.prepareToDraw();
 
-        sunX = w * 0.60f; sunY = top + skyH * 0.52f;
-        moonX = w * 0.60f; moonY = top + skyH * 0.42f;
+        sunY = top + skyH * 0.52f;
+        moonY = top + skyH * 0.42f;
     }
 
     void quadPath(Path p, float xa0, float xa1, float xb0, float xb1, float z0, float z1) {
@@ -631,7 +638,7 @@ final class RearScene {
             if (n > 0.001f) { fogN.setAlpha((int) (255 * fog * n)); c.drawRect(0, top, w, hY + D * 0.7f, fogN); }
         }
         if (fall > 0.01f && falling > 0.01f) drawFall(c, now, fall * falling, n);
-        c.drawRect(fadeL, 0, w, h, fade);
+        c.drawRect(flip ? 0 : fadeL, 0, flip ? fadeL : w, h, fade);
 
         if (head > 0.01f) {
             beam.setAlpha((int) (255 * Math.min(1f, head * head) * (0.7f + 0.3f * moveT) * appear));

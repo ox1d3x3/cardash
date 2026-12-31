@@ -3,6 +3,28 @@
 All notable changes to CarDash. Versions follow `MAJOR.MINOR[.PATCH]`; pre-releases are tagged
 `vX.Y-betaN`. Each `## vX.Y` section below becomes the notes of the matching GitHub release.
 
+## v4.17 — 2026-12-31
+
+### Added
+- **A fluid island**: it stretches, swings and settles like liquid, and fits its width to the words. Music bars dance
+  while a song plays, the title rolls over when the track changes, and the music moves aside into a small drop, with
+  the song's progress around it, when something else needs the island.
+- **Swipe the island**: sideways for the next or previous song, down to open, up to fold, hold for the player. Opened,
+  drag the line to move through the song.
+- **Movement** (*Settings → Island*): automatic, everything, calm or still. Light units get calm movement, stronger ones get
+  everything. *Follow the real sound* makes the bars move with what is playing (off by default).
+- **Arrange the home screen** (*Settings → Look → Your dashboard*): cards and apps on the left or right, narrow to wide
+  cards, date and GPS line on or off.
+- **App rail page**: put the apps in order, add and remove them. **All apps** can be sorted A to Z, by most used or by
+  last used, and apps can be hidden.
+
+### Changed
+- **Tapping the car no longer opens the camera.** A small camera button stands at the bottom beside the GPS line. You
+  choose where it is, and what a tap on the car does.
+- **Smoother and lighter**: clouds, stars and music bars move in the road's own frames instead of adding up to ten extra
+  ones a second; big pictures are drawn without needless blending; the car card redraws only when a value changes.
+- The README shows the new look.
+
 ## v4.16 — 2026-12-31
 
 ### Changed

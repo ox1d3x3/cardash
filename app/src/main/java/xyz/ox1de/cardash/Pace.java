@@ -123,13 +123,19 @@ final class Pace {
 
     // ------------------------------------------------------------------ scheduling
 
+    /** Something small that moves too: while the road moves at half rate it is drawn in the road's frames, not between them. */
+    interface Rider { void onRoadFrame(long now); }
+    static final java.util.ArrayList<Rider> riders = new java.util.ArrayList<>();      // UI thread only
+
+    static boolean leading() { return measuring && half(); }
+
     /**
      * One view's next animation frame: the next refresh at 60 fps, or the one after it at 30.
      * Never more than one pending, so repeated requests can't pile up into extra frames.
      */
     static final class Frames implements Choreographer.FrameCallback {
         final View v;
-        boolean pending;
+        boolean pending, lead;         // lead: the road, whose frames others share
 
         Frames(View v) { this.v = v; }
 
@@ -155,6 +161,7 @@ final class Pace {
 
         @Override public void doFrame(long nanos) {
             pending = false;
+            if (lead && measuring) for (int i = riders.size() - 1; i >= 0; i--) riders.get(i).onRoadFrame(nanos / 1_000_000);
             v.invalidate();    // drawn in this same frame (animation callbacks run before drawing)
         }
     }
