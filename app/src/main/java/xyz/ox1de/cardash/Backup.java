@@ -26,7 +26,7 @@ final class Backup {
 
     /** What is saved: name, then its kind (I number, L long, F fraction, B on or off, S words, N names). */
     static final String KEYS = "alert:I appHide:N appSort:I autoPlay:B badgeChrome:B badgeImgVer:I badgeMode:I badgeText:S bars:I board:I boards:S boostAuto:B "
-            + "boostAutoBlock:B boostBlocked:N boostDock:B boostMode:I camAaGuard:B camIntro:B camModel:S camSmooth:B camKey:I camSsid:S camTapCar:B "
+            + "boostAutoBlock:B boostBlocked:N boostDock:B boostMode:I camAaGuard:B camIntro:B camModel:S camSmooth:B bigTurn:B camKey:I camSsid:S camTapCar:B "
             + "carBaud:I carCard:B cardWide:I carTap:I carColor:I carFrame:I carMake:S carOwn:S carPort:S carProfile:S carSetSpeed:B carSrc:I carStyle:I carSwap:B "
             + "carView:I colours:I currency:S dock0:S dock1:S dock2:S dock3:S dock4:S dock5:S dockInit:B driverRight:B fahrenheit:B first:B glass:B greetName:S greetOn:B guide:S guides:B "
             + "immersive:B island:B islandMotion:I islandNotes:B islandReal:B keysEverywhere:B layout:I limitBeep:B limitOver:I limits:B linkApp:S linkBack:B linkName:I "

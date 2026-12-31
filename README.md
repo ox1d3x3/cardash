@@ -60,6 +60,8 @@ libraries, an APK of about 0.7 MB, and zero frames drawn when nothing changes.
 | **The other way round**: cards and apps on the left | **Your dashboard**: drag the cards where you want them |
 | <img src="docs/images/sport.webp" alt="Sport look: ring of lights for the engine speed, stopwatch and engine gauges" width="430"> | <img src="docs/images/top-down-night.webp" alt="The car seen from above at night" width="430"> |
 | **Sport look**: engine gauges and a 0–100 stopwatch | **From above** |
+| <img src="docs/images/next-turn.webp" alt="The next turn as a blue road sign under the speed" width="430"> | <img src="docs/images/replay.webp" alt="A trip replayed on a street map with the speed along the way" width="430"> |
+| **The next turn**, large on the road | **Trip replay**: drive it again on the map |
 
 <sub>Screenshots are rendered previews of the 1280×720 layout.</sub>
 
@@ -72,6 +74,10 @@ libraries, an APK of about 0.7 MB, and zero frames drawn when nothing changes.
   works out the type by itself. See [Car data](#car-data).
 - **Trips and car care**: distance, time and fuel cost of each drive, service reminders, and a code that
   puts the parked car's place on your phone.
+- **Trip replay**: watch a drive again on the map, with your speed, the time and each hard stop, hard start
+  and quick corner. Off by default (*Trips → Keep my routes*); routes stay on the unit.
+- **The next turn on the road**: while a maps app guides you, its arrow, the distance and the street stand
+  large under your speed, and turn green when it is time.
 - **Car health**: fault codes in plain words from an OBD-II plug, and a warning on the island if the engine
   gets too hot or the battery isn't charging.
 - **Your own dashboard**: choose the cards and drag them into order, put cards and apps on the left or
@@ -627,7 +633,8 @@ app/src/main/java/xyz/ox1de/cardash/
 ├── CarLink.java          finds and reads a CAN box or OBD-II plug
 ├── TripLog.java, TripService.java, Qr.java   trips, fuel, service reminders, parking code
 ├── Health.java           fault codes in plain words, heat and battery watch
-├── BarsView.java, RouteView.java   the weekly bars, and a trip drawn on a map
+├── BarsView.java, ReplayView.java   the weekly bars, and a trip driven again on a map
+├── Turn.java, TurnView.java   the next turn, read from the maps app and shown as a road sign
 ├── Backup.java, Backups.java       everything the owner set up, in one file and back
 ├── Palette.java          the colour themes, all equally bright
 ├── Wall.java             the wallpapers
@@ -679,6 +686,7 @@ tools/
 ├── LimitsCheck.java      checks for the speed limits (run by CI)
 ├── limits.py             makes the speed limit files from open map data
 ├── SportCheck.java       checks for the stopwatch (run by CI)
+├── TurnCheck.java        checks for reading the next turn (run by CI)
 ├── MotionCheck.java      checks for the island's movement (run by CI)
 ├── BackupCheck.java      checks for backups and colour themes (run by CI)
 ├── TripLogCheck.java     checks for the trip log (run by CI)

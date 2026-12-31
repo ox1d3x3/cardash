@@ -200,8 +200,11 @@ final class TripLog {
         }
         if (cur != null && steady && dt >= 500 && acc <= 25) hard(t, dt / 1000f, speed, to);
         heading = speed > 3 ? to : Float.NaN;
-        if (cur != null && keepRoutes && (Double.isNaN(routeLat) || metres(routeLat, routeLon, la, lo) >= SPARSE)) {
-            route.append(Math.round(la * 1e5)).append(',').append(Math.round(lo * 1e5)).append('\n');
+        if (cur != null && keepRoutes && (Double.isNaN(routeLat) || hardKind > 0 || metres(routeLat, routeLon, la, lo) >= SPARSE)) {
+            route.append(Math.round(la * 1e5)).append(',').append(Math.round(lo * 1e5)).append(',').append(Math.max(0, (t - cur.start) / 1000)).append(',').append(Math.round(speed * 3.6f));
+            if (hardKind > 0) route.append(',').append(hardKind);
+            route.append('\n');
+            hardKind = 0;
             routeLat = la;
             routeLon = lo;
         }
@@ -220,9 +223,9 @@ final class TripLog {
     private void hard(long t, float s, float speed, float to) {
         if (cur.corners < 0 || t - hardAt < 4000 && t >= hardAt) return;
         float a = (speed - v) / s, turn = Float.isNaN(to) || Float.isNaN(heading) ? 0 : Math.abs(((to - heading) % 360 + 540) % 360 - 180);
-        if (a < -3.2f && a > -12 && v - speed > 2.5f) cur.brakes++;
-        else if (a > 2.8f && a < 9 && speed - v > 2.5f) cur.starts++;
-        else if (Math.min(v, speed) > 5 && turn > 10 && turn < 100 && Math.min(v, speed) * Math.toRadians(turn) / s > 4 && Math.min(v, speed) * Math.toRadians(turn) / s < 12) cur.corners++;
+        if (a < -3.2f && a > -12 && v - speed > 2.5f) { cur.brakes++; hardKind = 1; }
+        else if (a > 2.8f && a < 9 && speed - v > 2.5f) { cur.starts++; hardKind = 2; }
+        else if (Math.min(v, speed) > 5 && turn > 10 && turn < 100 && Math.min(v, speed) * Math.toRadians(turn) / s > 4 && Math.min(v, speed) * Math.toRadians(turn) / s < 12) { cur.corners++; hardKind = 3; }
         else return;
         hardAt = t;
     }
@@ -231,8 +234,11 @@ final class TripLog {
 
     private File routeFile(long start) { return new File(dir, "route-" + start + ".txt"); }
 
+    private int hardKind;                      // what the next point has to tell: 1 hard stop, 2 hard start, 3 quick corner
+
     private void newRoute() {
         route.setLength(0);
+        hardKind = 0;
         routeLat = Double.NaN;
     }
 
@@ -242,19 +248,45 @@ final class TripLog {
         route.setLength(0);
     }
 
-    /** Latitude, longitude, latitude ... in 0.00001 degrees; empty if none was kept. */
-    int[] route(Trip t) {
+    /** A kept route, point by point. Routes from before v4.19 hold places only: timed is false and the speeds are 0. */
+    static final class Track {
+        int n, top;                            // points; the highest speed in km/h
+        int[] la, lo, sec, kmh, hard;          // 0.00001 degrees; seconds since the start; what was hard there
+        double[] m;                            // metres from the start
+        float[] play;                          // ms on the replay's clock: the whole trip in 20 to 60 seconds, waiting cut short
+        boolean timed = true;
+    }
+
+    /** Null if nothing worth drawing was kept. */
+    Track route(Trip t) {
         List<String> l = read(routeFile(t.start).getName());
         if (t == cur) for (String s : route.toString().split("\n")) if (!s.isEmpty()) l.add(s);
-        int[] r = new int[l.size() * 2];
-        int n = 0;
+        Track r = new Track();
+        int z = l.size(), n = 0;
+        r.la = new int[z]; r.lo = new int[z]; r.sec = new int[z]; r.kmh = new int[z]; r.hard = new int[z];
+        r.m = new double[z];
+        r.play = new float[z];
         for (String s : l) try {
-            int c = s.indexOf(',');
-            int la = Integer.parseInt(s.substring(0, c)), lo = Integer.parseInt(s.substring(c + 1));
-            r[n++] = la;
-            r[n++] = lo;
+            String[] w = s.split(",");
+            int la = Integer.parseInt(w[0]), lo = Integer.parseInt(w[1]);
+            boolean more = w.length > 3;
+            int sec = more ? Integer.parseInt(w[2]) : 0, kmh = more ? Integer.parseInt(w[3]) : 0, hard = w.length > 4 ? Integer.parseInt(w[4]) : 0;
+            r.la[n] = la;
+            r.lo[n] = lo;
+            r.sec[n] = n > 0 ? Math.max(sec, r.sec[n - 1]) : sec;
+            r.kmh[n] = kmh;
+            r.hard[n] = hard < 0 || hard > 3 ? 0 : hard;
+            r.timed &= more;
+            r.top = Math.max(r.top, kmh);
+            if (n > 0) r.m[n] = r.m[n - 1] + metres(r.la[n - 1] / 1e5, r.lo[n - 1] / 1e5, la / 1e5, lo / 1e5);
+            n++;
         } catch (RuntimeException ignored) { }                    // half a line, from a power cut
-        return java.util.Arrays.copyOf(r, n);
+        r.n = n;
+        if (n < 3) return null;
+        for (int i = 1; i < n; i++) r.play[i] = r.play[i - 1] + (r.timed ? Math.min(5, r.sec[i] - r.sec[i - 1]) : (float) (r.m[i] - r.m[i - 1]) / 12);
+        float whole = r.play[n - 1], ms = Math.max(20, Math.min(60, whole / 15)) * 1000;
+        for (int i = 1; i < n; i++) r.play[i] = whole <= 0 ? ms * i / (n - 1) : r.play[i] / whole * ms;
+        return r;
     }
 
     private File[] routeFiles() {

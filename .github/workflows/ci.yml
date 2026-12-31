@@ -58,6 +58,8 @@ jobs:
           java -cp /tmp/check xyz.ox1de.cardash.BackupCheck
           javac -d /tmp/check app/src/main/java/xyz/ox1de/cardash/{Spring,Beat}.java tools/MotionCheck.java
           java -cp /tmp/check xyz.ox1de.cardash.MotionCheck
+          javac -d /tmp/check app/src/main/java/xyz/ox1de/cardash/Turn.java tools/TurnCheck.java
+          java -cp /tmp/check xyz.ox1de.cardash.TurnCheck
           javac -d /tmp/check app/src/main/java/xyz/ox1de/cardash/Sport.java tools/SportCheck.java
           java -cp /tmp/check xyz.ox1de.cardash.SportCheck
 

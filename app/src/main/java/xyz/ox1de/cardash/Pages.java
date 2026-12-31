@@ -360,6 +360,7 @@ final class Pages {
                 row("Swipes", "On the song: sideways for next or previous, down to open, hold for the player. When open: drag the line to move through the song, up to fold", null);
                 toggle("Calls, messages and turns", "Reads those notifications and shows them on the island. Nothing is stored or sent.",
                         a.look.text2, sp.getBoolean("islandNotes", false), a::setIslandNotes);
+                toggle("Next turn on the road", sp.getBoolean("islandNotes", false) ? "While a maps app guides you: its arrow, how far, and the street, large under your speed" : "Needs \"Calls, messages and turns\"", "bigTurn", true, a::showTurn);
                 toggle("Back to Android Auto or CarPlay", "While it runs behind the dashboard, one tap on the island goes back to it", "linkBack", true, a::linkChanged);
                 if (a.linkOn()) {
                     final String lp = a.linkApp(), own = a.linkOwn();
@@ -999,7 +1000,7 @@ final class Pages {
             a.renderCar();
         });
         if (!l.trips.isEmpty()) row("Your driving", "Week by week: distance, fuel cost and how smooth it was", () -> open(WEEKS));
-        toggle("Keep my routes", "Draws each trip on a map. The last " + TripLog.ROUTES + ", on this unit only", a.look.text2, a.sp.getBoolean("routes", false), on -> {
+        toggle("Keep my routes", "Drives each trip again on a map, with your speed. The last " + TripLog.ROUTES + ", on this unit only", a.look.text2, a.sp.getBoolean("routes", false), on -> {
             a.sp.edit().putBoolean("routes", on).apply();
             l.keepRoutes = on;
             if (!on && l.routes() > 0) new AlertDialog.Builder(a, a.dlg()).setTitle("Delete the routes kept so far?")
@@ -1028,8 +1029,8 @@ final class Pages {
         java.text.DateFormat hm = android.text.format.DateFormat.getTimeFormat(a);
         int score = t.corners < 0 ? -1 : TripLog.score(t.m, t.brakes + t.starts + t.corners);
         AlertDialog.Builder box = new AlertDialog.Builder(a, a.dlg()).setTitle(a.farText(t.m));
-        final int[] way = a.trips().route(t);
-        if (way.length > 4) box.setNeutralButton("Show the route", (d, w) -> showRoute(t, way));
+        final TripLog.Track way = a.trips().route(t);
+        if (way != null) box.setNeutralButton("Replay it on the map", (d, w) -> showRoute(t, way));
         box.setMessage(hm.format(new java.util.Date(t.start)) + " to " + hm.format(new java.util.Date(t.end)) + "\n\nMoving: " + MainActivity.lasted(t.movingMs)
                         + "\nAverage: " + Math.round(t.avg() * f) + " " + a.unitName() + "\nTop speed: " + Math.round(t.max * f) + " " + a.unitName()
                         + (score < 0 ? "" : "\nSmoothness: " + score + " of 100" + (score == 100 ? "" : " (" + hard(t.brakes, t.starts, t.corners) + ")")))
@@ -1046,13 +1047,29 @@ final class Pages {
         return b.length() == 0 ? "nothing hard" : b.toString();
     }
 
-    private void showRoute(TripLog.Trip t, int[] way) {
-        RouteView v = new RouteView(a, way, a.limitFeed.limits, a.look, k(26));
+    /** The trip driven again, over the whole screen. */
+    private void showRoute(TripLog.Trip t, TripLog.Track way) {
+        android.app.Dialog d = new android.app.Dialog(a, android.R.style.Theme_Material_NoActionBar_Fullscreen);
         LinearLayout c = col();
-        c.setPadding(k(28), k(14), k(28), 0);
-        c.addView(v, new LinearLayout.LayoutParams(MATCH, k(400)));
-        if (v.streets()) c.addView(text("\u00a9 OpenStreetMap contributors, Overture Maps Foundation", 13, a.look.text2, false));
-        new AlertDialog.Builder(a, a.dlg()).setTitle(a.farText(t.m) + " in " + MainActivity.lasted(t.end - t.start)).setView(c).setPositiveButton("Close", null).show();
+        c.setBackgroundColor(a.look.bg);
+        c.setPadding(k(28), k(16), k(28), k(24));
+        LinearLayout top = new LinearLayout(a);
+        top.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        top.addView(text(a.farText(t.m) + " in " + MainActivity.lasted(t.end - t.start), 30, a.look.text, true), new LinearLayout.LayoutParams(0, WRAP, 1));
+        TextView close = text("Close", 24, a.look.accent, true);
+        close.setPadding(k(28), k(14), k(12), k(14));
+        close.setOnClickListener(x -> d.dismiss());
+        top.addView(close);
+        c.addView(top);
+        ReplayView v = new ReplayView(a, way, t.start);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(MATCH, 0, 1);
+        p.topMargin = k(10);
+        c.addView(v, p);
+        d.setContentView(c);
+        d.show();
+        android.view.Window w = d.getWindow();
+        if (w != null) w.getDecorView().setSystemUiVisibility(a.getWindow().getDecorView().getSystemUiVisibility());
+        v.play(true);
     }
 
     // ------------------------------------------------------------------ your driving, week by week
