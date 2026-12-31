@@ -3,7 +3,6 @@
 All notable changes to CarDash. Versions follow `MAJOR.MINOR[.PATCH]`; pre-releases are tagged
 `vX.Y-betaN`. Each `## vX.Y` section below becomes the notes of the matching GitHub release.
 
-<<<<<<< HEAD
 ## v4.7 — 2026-12-31
 
 ### Changed
@@ -14,11 +13,7 @@ All notable changes to CarDash. Versions follow `MAJOR.MINOR[.PATCH]`; pre-relea
 - The cat still comes to sleep on the car.
 - The new styles redraw once a minute instead of once a second.
 
-## v4.6 — not released yet
-=======
-<<<<<<< HEAD
 ## v4.6 — 2026-12-31
->>>>>>> v4-return
 
 ### Added
 - **Back to Android Auto or CarPlay**: while it runs behind the dashboard, the island says so, and one
@@ -31,11 +26,7 @@ All notable changes to CarDash. Versions follow `MAJOR.MINOR[.PATCH]`; pre-relea
 ### Fixed
 - The memory cleaner now also leaves Headunit Reloaded and similar phone link apps alone.
 
-## v4.5 — not released yet
-=======
-<<<<<<< HEAD
 ## v4.5 — 2026-12-31
->>>>>>> v4-keys
 
 ### Added
 - **Steering wheel buttons** (*Settings → Driving → Steering wheel buttons*): press a button, choose what
@@ -51,11 +42,7 @@ All notable changes to CarDash. Versions follow `MAJOR.MINOR[.PATCH]`; pre-relea
 Some units keep the wheel buttons to themselves and don't pass them on to apps. Readings are kept only
 while CarDash is on screen, so check with a gauge now and then.
 
-## v4.4 — not released yet
-=======
-<<<<<<< HEAD
 ## v4.4 — 2026-12-31
->>>>>>> v4-limits
 
 ### Added
 - **Speed limits** (off until you turn it on in *Settings → Driving → Speed limits*): a sign beside your
@@ -67,11 +54,7 @@ while CarDash is on screen, so check with a gauge now and then.
 The road signs always count: the limits come from an open map, many side streets have none, and school
 zones and roadworks are not in it. © OpenStreetMap contributors, Overture Maps Foundation (ODbL).
 
-## v4.3 — not released yet
-=======
-<<<<<<< HEAD
 ## v4.3 — 2026-12-31
->>>>>>> v4-weather
 
 ### Added
 - **Weather** (off until you turn it on in *Settings → Driving → Weather*): a dashboard card with the
@@ -84,10 +67,7 @@ zones and roadworks are not in it. © OpenStreetMap contributors, Overture Maps 
 The forecast comes from [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0). It needs internet, such as your
 phone's hotspot. CarDash sends your place rounded to about 10 km, and only while weather is on.
 
-## v4.2 — not released yet
-=======
 ## v4.2 — 2026-12-31
->>>>>>> v4-layout
 
 ### Added
 - **Your own dashboard** (*Settings → Look → Your dashboard*, or hold a card or the speed): choose up to
