@@ -36,13 +36,15 @@ final class Wall {
             o.inJustDecodeBounds = true;
             try (InputStream in = c.getContentResolver().openInputStream(from)) { BitmapFactory.decodeStream(in, null, o); }
             if (o.outWidth <= 0) return "That file isn't a picture Android can open";
+            android.util.DisplayMetrics dm = c.getResources().getDisplayMetrics();
+            int most = Math.max(1600, Math.min(3840, Math.max(dm.widthPixels, dm.heightPixels)));      // as sharp as this screen can show
             o.inJustDecodeBounds = false;
             o.inSampleSize = 1;
-            while (Math.max(o.outWidth, o.outHeight) / (o.inSampleSize * 2) >= 1600) o.inSampleSize *= 2;
+            while (Math.max(o.outWidth, o.outHeight) / (o.inSampleSize * 2) >= most) o.inSampleSize *= 2;
             Bitmap b;
             try (InputStream in = c.getContentResolver().openInputStream(from)) { b = BitmapFactory.decodeStream(in, null, o); }
             if (b == null) return "That file isn't a picture Android can open";
-            float s = 1600f / Math.max(b.getWidth(), b.getHeight());
+            float s = (float) most / Math.max(b.getWidth(), b.getHeight());
             if (s < 1) b = Bitmap.createScaledBitmap(b, Math.round(b.getWidth() * s), Math.round(b.getHeight() * s), true);
             File tmp = new File(file(c).getPath() + ".tmp");
             try (FileOutputStream out = new FileOutputStream(tmp)) { b.compress(Bitmap.CompressFormat.JPEG, 90, out); }

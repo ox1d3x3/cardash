@@ -1,7 +1,6 @@
 package xyz.ox1de.cardash;
 
 import android.graphics.Bitmap;
-import android.graphics.BlurMaskFilter;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
@@ -297,23 +296,28 @@ final class RearScene {
         c.restore();
         moon.prepareToDraw();
 
-        // clouds: a few soft puffs, painted once with a blur, then just slid across
+        // clouds: a few puffs with a clean edge and a shaded underside, painted once, then just slid across
         clouds = Bitmap.createBitmap(sw, Math.max(1, Math.round(sh * 0.75f)), Bitmap.Config.ARGB_8888);
         c = new Canvas(clouds);
-        p.setMaskFilter(new BlurMaskFilter(Math.max(1f, 3f * dens), BlurMaskFilter.Blur.NORMAL));
         seed = 99;
         for (int i = 0; i < 4; i++) {
             float ccx = sw * (0.12f + 0.25f * i + 0.06f * rnd()), ccy = clouds.getHeight() * (0.3f + 0.4f * rnd());
-            float sc = skyH * (0.055f + 0.03f * rnd());
-            p.setColor(0x30556F8C);                          // soft shade underneath
-            c.drawOval(ccx - sc * 2.3f, ccy + sc * 0.1f, ccx + sc * 2.3f, ccy + sc * 0.95f, p);
-            p.setColor(0xE6FFFFFF);
-            for (int k = 0; k < 5; k++) {
-                float ox = (k - 2) * sc * 0.85f, oy = -(float) Math.cos((k - 2) * 0.7f) * sc * 0.45f;
-                c.drawCircle(ccx + ox, ccy + oy, sc * (0.7f + 0.35f * (1 - Math.abs(k - 2) / 2f)), p);
+            float sc = skyH * (0.055f + 0.03f * rnd()), flat = ccy + sc * 0.62f;
+            Path puff = new Path(), one = new Path();
+            puff.addRoundRect(ccx - sc * 2.45f, flat - sc * 0.95f, ccx + sc * 2.45f, flat, sc * 0.47f, sc * 0.47f, Path.Direction.CW);
+            float[] px = {-1.45f, -0.55f, 0.5f, 1.4f}, up = {0.62f, 1.05f, 0.85f, 0.5f}, pr = {0.62f, 0.9f, 0.78f, 0.55f};
+            for (int m = 0; m < 4; m++) {
+                one.reset();
+                one.addCircle(ccx + px[m] * sc, flat - up[m] * sc, pr[m] * sc, Path.Direction.CW);
+                puff.op(one, Path.Op.UNION);
             }
+            c.save();
+            c.clipRect(0, 0, sw, flat);
+            p.setShader(new LinearGradient(0, flat - sc * 1.95f, 0, flat, new int[]{0xFFFFFFFF, 0xFFFFFFFF, 0xFFD5E2EF}, new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+            c.drawPath(puff, p);
+            c.restore();
         }
-        p.setMaskFilter(null);
+        p.setShader(null);
         clouds.prepareToDraw();
         skyDay.prepareToDraw();
         skyNight.prepareToDraw();

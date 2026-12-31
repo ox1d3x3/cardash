@@ -611,6 +611,28 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ layout
 
+    /**
+     * Everything is measured against the real screen instead of the dots-per-inch a unit claims, which on head units
+     * is rarely true. One design unit then is one whole dot at 1280x720, two at 2K, three at 4K: no part is sized to
+     * a fraction of a dot, or stays small while the rest grows.
+     */
+    @Override protected void attachBaseContext(Context c) {
+        super.attachBaseContext(c);
+        try {
+            android.util.DisplayMetrics m = new android.util.DisplayMetrics();
+            c.getSystemService(android.view.WindowManager.class).getDefaultDisplay().getRealMetrics(m);
+            Configuration o = new Configuration();
+            o.fontScale = 0;                                  // 0 = as it was
+            o.densityDpi = dpiFor(m.widthPixels, m.heightPixels);
+            applyOverrideConfiguration(o);
+        } catch (RuntimeException e) {
+            Diag.log("ui", "screen size not known in time: " + e);
+        }
+    }
+
+    /** The design is 1280x720. On very small screens the parts you touch and read stay a little larger. */
+    static int dpiFor(int w, int h) { return Math.round(160 * Math.max(0.8f, Math.min(Math.max(w, h) / 1280f, Math.min(w, h) / 720f))); }
+
     float k = 1f;          // px per design unit (the design is drawn for 1280x720, or 720x1280 upright)
     boolean port;
     int dk(float v) { return Math.round(v * k); }
@@ -1783,7 +1805,7 @@ public class MainActivity extends Activity {
         try {
             int id = ri.getIconResource();
             if (id != 0) {
-                Drawable d = pm.getResourcesForApplication(ri.activityInfo.applicationInfo).getDrawableForDensity(id, android.util.DisplayMetrics.DENSITY_XXHIGH, null);
+                Drawable d = pm.getResourcesForApplication(ri.activityInfo.applicationInfo).getDrawableForDensity(id, iconPx > 72 ? android.util.DisplayMetrics.DENSITY_XXXHIGH : android.util.DisplayMetrics.DENSITY_XXHIGH, null);
                 if (d != null) return d;
             }
         } catch (Exception | OutOfMemoryError ignored) { }

@@ -107,6 +107,10 @@ final class CarArt {
         android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
         o.inScaled = false;
         o.inPreferredConfig = Bitmap.Config.ARGB_8888;
+        o.inJustDecodeBounds = true;
+        android.graphics.BitmapFactory.decodeResource(ctx.getResources(), res, o);
+        o.inJustDecodeBounds = false;
+        o.inSampleSize = o.outWidth >= w * 2 && o.outHeight >= h * 2 ? 2 : 1;      // half the memory where half the detail is plenty
         Bitmap src = android.graphics.BitmapFactory.decodeResource(ctx.getResources(), res, o);
         return scaleHQ(src, w, h);
     }
@@ -200,13 +204,13 @@ final class CarArt {
             Paint.FontMetrics fm = t.getFontMetrics();
             float base = cy - (fm.ascent + fm.descent) / 2f, top = base + fm.ascent * 0.72f;
             Paint shadow = new Paint(t);
-            shadow.setColor(0x99000000);
-            shadow.setMaskFilter(new BlurMaskFilter(Math.max(0.5f, 0.6f * s), BlurMaskFilter.Blur.NORMAL));
+            shadow.setColor(0x80000000);
+            shadow.setMaskFilter(new BlurMaskFilter(Math.max(0.5f, 0.35f * s), BlurMaskFilter.Blur.NORMAL));
             c.drawText(text, cx, base + 0.55f * s, shadow);
             Paint edge = new Paint(t);
             edge.setStyle(Paint.Style.STROKE);
-            edge.setStrokeWidth(Math.max(0.6f, 0.35f * s));
-            edge.setColor(0x73000000);
+            edge.setStrokeWidth(Math.max(1f, 0.55f * s));
+            edge.setColor(0xC8202630);
             c.drawText(text, cx, base, edge);
             t.setShader(new LinearGradient(0, top, 0, base, CHROME, CHROME_AT, Shader.TileMode.CLAMP));
             c.drawText(text, cx, base, t);

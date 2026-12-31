@@ -3,6 +3,16 @@
 All notable changes to CarDash. Versions follow `MAJOR.MINOR[.PATCH]`; pre-releases are tagged
 `vX.Y-betaN`. Each `## vX.Y` section below becomes the notes of the matching GitHub release.
 
+## v4.16 — 2026-12-31
+
+### Changed
+- **Crisp on every screen**: CarDash now sizes itself by the screen's real dots, not by the density the unit claims. At
+  1280×720 every part falls on whole dots; at 2K and 4K everything grows together, where the island, the volume number
+  and some icons used to stay small.
+- **The car** is redrawn with clean edges and at a higher resolution. The rear badge stands out more.
+- **Clouds** have a clean outline instead of a blur.
+- App icons, badge pictures and your own wallpaper keep more detail on 2K and 4K screens.
+
 ## v4.15 — 2026-12-31
 
 ### Fixed
