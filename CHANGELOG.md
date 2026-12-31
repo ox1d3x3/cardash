@@ -3,7 +3,7 @@
 All notable changes to CarDash. Versions follow `MAJOR.MINOR[.PATCH]`; pre-releases are tagged
 `vX.Y-betaN`. Each `## vX.Y` section below becomes the notes of the matching GitHub release.
 
-## v4.10 — not released yet
+## v4.10 — 2026-12-31
 
 ### Added
 - **Your driving** (*Settings → Driving → Trips → Your driving*): eight weeks of distance, fuel cost and
@@ -13,7 +13,7 @@ All notable changes to CarDash. Versions follow `MAJOR.MINOR[.PATCH]`; pre-relea
 - **Routes** (off until you turn on *Keep my routes*): each trip drawn on a map, over your streets when speed
   limits are on and the trip is a short one. The last 100 are kept, and you can delete them.
 
-## v4.9 — not released yet
+## v4.9 — 2026-12-31
 
 ### Added
 - **Parking** (*Settings → Driving → Parking*, off until you turn it on): CarDash remembers where you left
