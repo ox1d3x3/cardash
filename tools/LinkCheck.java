@@ -41,7 +41,7 @@ public final class LinkCheck {
 
         is("known app beats a word", Link.fits("com.zjinnova.zlink", "ZLINK5") > Link.fits("com.some.app", "CarPlay"), true);
         is("by its label", Link.fits("com.vendor.x", "Android Auto") > 0, true);
-        is("the phone's half", Link.fits("com.google.android.projection.gearhead", "Android Auto"), 0);
+        is("the phone's half is the last guess", Link.fits("com.google.android.projection.gearhead", "Android Auto") > 0 && Link.fits("com.google.android.projection.gearhead", "Android Auto") < Link.fits("a.b", "carbit"), true);
         is("other links", Link.fits("com.hyundai.bluelink", "Bluelink") + " " + Link.fits("com.x.deeplink", "Deep Link"), "0 0");
         is("no names", Link.fits(null, null), 0);
         is("called", Link.name(0, "ZLINK", false, false), "Android Auto");
@@ -53,6 +53,7 @@ public final class LinkCheck {
         is("two apps: this one", Link.name(0, "Android Auto", false, false), "Android Auto");
         String[] two = {"RLink", "Android Auto"};
         is("which for the phone", Link.forPhone(two, false) + " " + Link.forPhone(two, true) + " " + Link.forPhone(new String[]{"ZLINK"}, true), "1 0 0");
+        is("labels that don't say", Link.forPhone(new String[]{"RLink", "AutoKit"}, false) + " " + Link.forPhone(new String[]{"RLink", "AutoKit"}, true), "-1 -1");
         is("rlink", Link.fits("com.vendor.rlink", "RLink") > 0 && Link.fits("com.vendor.x", "R-Link") > 0, true);
         System.out.println("link: " + ok + " ok, " + bad + " failed");
         if (bad > 0) System.exit(1);

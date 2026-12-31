@@ -36,7 +36,7 @@ final class Backup {
 
     /** What stays behind: passwords, where the car is, and things only true of this unit right now. */
     static final String LEFT = "camPass camUid camSsidSeen camLog boostRoot boostAutoBlocked diagAsked diagBoot diagOn lastAt lastFreed lastSession "
-            + "lastVer lat lon linkLast mru parked rearCamId rtBoot rtGap rtMoved updLast updMode updToldTag weatherAt weatherLast widgetId widgetPending";
+            + "lastVer lat lon linkLast linkFront obdProto mru parked rearCamId rtBoot rtGap rtMoved updLast updMode updToldTag weatherAt weatherLast widgetId widgetPending";
 
     /** The files that go along: name in the backup, and the most it may weigh. */
     static final String[] FILES = {"badge.png", "wall.jpg", "trips/trips.csv", "trips/fuel.csv", "trips/service.csv", "trips/state.txt"};

@@ -79,9 +79,25 @@ final class CarLink {
     // ------------------------------------------------------------------ life cycle (UI thread)
 
     void start() {
-        if (worker != null || source() == OFF) return;
+        Worker w = worker;
+        if (w != null) {                     // the plug stayed connected while another app was in front
+            resting = false;
+            w.wake();
+            changed();
+            return;
+        }
+        resting = false;
+        if (source() == OFF) return;
         run(source() == BOX ? new BoxWorker() : new ObdWorker());
     }
+
+    /** Another app is in front. The plug stays connected, asked far less often: connecting again takes many seconds. */
+    void rest() {
+        if (source() == OBD && !finding && worker != null) resting = true;
+        else stop();
+    }
+
+    volatile boolean resting;
 
     void stop() {
         Worker w = worker;
@@ -130,7 +146,7 @@ final class CarLink {
 
     private volatile boolean posted;
     private final Runnable tell = new Runnable() {
-        @Override public void run() { posted = false; listener.onCar(); }
+        @Override public void run() { posted = false; if (!resting) listener.onCar(); }
     };
 
     void changed() {
@@ -218,10 +234,21 @@ final class CarLink {
             if (t != null) t.interrupt();
         }
 
+        private final Object bed = new Object();
+        private boolean woken;
+
         boolean nap(long ms) {
-            try { Thread.sleep(ms); } catch (InterruptedException e) { return false; }
+            long end = SystemClock.uptimeMillis() + ms;
+            synchronized (bed) {
+                try { for (long left; !quit && !woken && (left = end - SystemClock.uptimeMillis()) > 0; ) bed.wait(left); }
+                catch (InterruptedException e) { return false; }
+                woken = false;
+            }
             return !quit;
         }
+
+        /** Ends a nap early. */
+        void wake() { synchronized (bed) { woken = true; bed.notifyAll(); } }
 
         void tell(String s) { if (!quit) say(s); }
 
@@ -389,6 +416,20 @@ final class CarLink {
     class FindWorker extends Worker {
         @Override void work() throws Exception {
             boolean bytes = false, opened = false;
+            // a paired plug is quick to try; the serial lines take a while each
+            List<BluetoothDevice> plugs = plugs(true);
+            for (BluetoothDevice d : plugs) {
+                if (quit) return;
+                tell("Trying the plug \"" + d.getName() + "\"");
+                Elm e = new Elm(d);
+                if (!e.connect()) { e.close(); continue; }
+                boolean ok = e.hello();
+                e.close();
+                if (!ok) continue;
+                sp.edit().putInt("carSrc", OBD).putString("obdAddr", d.getAddress()).remove("obdMake").apply();
+                done("Found a plug");
+                return;
+            }
             for (String name : PORTS) {
                 if (quit) return;
                 String path = "/dev/" + name;
@@ -411,19 +452,6 @@ final class CarLink {
                 }
             }
             if (quit) return;
-            List<BluetoothDevice> plugs = plugs(true);
-            for (BluetoothDevice d : plugs) {
-                if (quit) return;
-                tell("Trying the plug \"" + d.getName() + "\"");
-                Elm e = new Elm(d);
-                if (!e.connect()) { e.close(); continue; }
-                boolean ok = e.hello();
-                e.close();
-                if (!ok) continue;
-                sp.edit().putInt("carSrc", OBD).putString("obdAddr", d.getAddress()).remove("obdMake").apply();
-                done("Found a plug");
-                return;
-            }
             finding = false;
             if (bytes) tell("Something is talking on this unit's serial line, but not in a way CarDash knows");
             else if (opened) tell("No box or plug found. The box may stay silent until a door opens, so try again and open one");
@@ -510,15 +538,24 @@ final class CarLink {
 
         Elm(BluetoothDevice d) { dev = d; }
 
+        private static int way;                    // how the last connection was made: tried first next time
+        int misses;                                // questions in a row without any end to the answer
+
         boolean connect() {
-            for (int i = 0; i < 2; i++) {
+            try { BluetoothAdapter.getDefaultAdapter().cancelDiscovery(); } catch (Exception ignored) { }   // a search for devices starves a connection
+            int first = way;
+            for (int n = 0; n < 3; n++) {
+                int i = (first + n) % 3;
                 try {
-                    sock = i == 0 ? dev.createRfcommSocketToServiceRecord(SPP) : dev.createInsecureRfcommSocketToServiceRecord(SPP);
+                    sock = i == 0 ? dev.createRfcommSocketToServiceRecord(SPP) : i == 1 ? dev.createInsecureRfcommSocketToServiceRecord(SPP)
+                            : (BluetoothSocket) dev.getClass().getMethod("createRfcommSocket", int.class).invoke(dev, 1);   // plugs that don't list their service
                     sock.connect();
                     in = sock.getInputStream();
                     out = sock.getOutputStream();
+                    way = i;
                     return true;
                 } catch (Exception e) {
+                    Diag.log("car", "plug, way " + i + ": " + e.getMessage());
                     close();
                 }
             }
@@ -535,17 +572,28 @@ final class CarLink {
             while (in.available() > 0) in.read();
             out.write((cmd + "\r").getBytes("US-ASCII"));
             out.flush();
-            return until(ms);
+            String r = until(ms);
+            if (ended) { misses = 0; return r; }
+            // out of time: end that question, or its late answer would be taken for the next one's
+            out.write('\r');
+            out.flush();
+            until(700);
+            if (ended) misses = 0;
+            else if (++misses >= 3) throw new java.io.IOException("plug silent");
+            return r;
         }
+
+        private boolean ended;
 
         String until(long ms) throws Exception {
             StringBuilder b = new StringBuilder();
             long end = SystemClock.uptimeMillis() + ms;
+            ended = false;
             while (SystemClock.uptimeMillis() < end && b.length() < 20_000) {
                 if (in.available() == 0) { Thread.sleep(10); continue; }
                 int c = in.read();
                 if (c < 0) throw new java.io.IOException("plug gone");
-                if (c == '>') break;
+                if (c == '>') { ended = true; break; }
                 b.append((char) c);
             }
             return b.toString();
@@ -600,11 +648,19 @@ final class CarLink {
                 } else {
                     tell("Connecting to the plug");
                     elm = new Elm(dev);
+                    long t0 = SystemClock.elapsedRealtime();
                     try {
-                        if (elm.connect() && elm.hello()) { fails = 0; talk(); }
-                        else tell("The plug isn't answering");
+                        if (elm.connect() && (elm.hello() || elm.hello())) {
+                            Diag.log("car", "plug connected in " + (SystemClock.elapsedRealtime() - t0) + " ms");
+                            fails = 0;
+                            t0 = SystemClock.elapsedRealtime();
+                            talk();
+                        } else tell("The plug isn't answering");
                     } catch (Exception e) {
-                        if (!quit) tell("Lost the plug");
+                        if (!quit) {
+                            Diag.log("car", "plug lost after " + (SystemClock.elapsedRealtime() - t0) / 1000 + " s: " + e.getMessage());
+                            tell("Lost the plug, connecting again");
+                        }
                     } finally {
                         elm.close();
                     }
@@ -615,45 +671,56 @@ final class CarLink {
                 checkNow = false;
                 changed();
                 fails++;
-                if (!nap(Math.min(120_000L, 8_000L * fails))) return;     // engine off, plug out: try less and less often
+                if (!nap(fails == 1 ? 1500 : Math.min(120_000L, 8_000L * (fails - 1)))) return;     // a dropped line comes back at once; plug out: less and less often
             }
         }
 
+        /** Stays with a connected plug for as long as the line holds, whether the car answers or not. */
         void talk() throws Exception {
-            for (String s : new String[]{"ATE0", "ATL0", "ATS0", "ATH0", "ATSP0"}) elm.ask(s, 1000);
-            String p0 = elm.ask("0100", 9000);              // the plug works out the car's protocol here
-            if (!CarCodec.supported(p0, 0x0C) && !p0.replace(" ", "").contains("4100")) {
-                tell("The plug works, but the car isn't answering. Is the ignition on?");
-                return;
+            for (String s : new String[]{"ATE0", "ATL0", "ATS0", "ATH0"}) elm.ask(s, 1000);
+            while (!quit) {
+                String p0 = waitForCar();
+                if (p0 == null) return;
+                read(p0);
+                setLive(false);
+                values.clear();
+                changed();
             }
-            String p2 = elm.ask("0120", 3000), p4 = elm.ask("0140", 3000);
+        }
+
+        /** Asks until the car answers. The way that worked last time is tried first: looking for it takes up to ten seconds. */
+        String waitForCar() throws Exception {
+            for (int tries = 0; !quit; tries++) {
+                String known = sp.getString("obdProto", "");
+                if (tries % 4 == 0 && (!known.matches("[1-9A-C]") || elm.ask("ATSPA" + known, 1000).contains("?"))) elm.ask("ATSP0", 1000);
+                String r = elm.ask("0100", 12_000);
+                if (CarCodec.supported(r, 0x0C) || r.replace(" ", "").contains("4100")) return r;
+                if (tries == 0) Diag.log("car", "plug connected, no answer from the car: " + r.trim().replaceAll("[\r\n]+", " / "));
+                tell("Plug connected. Waiting for the car: is the ignition on?");
+                elm.ask("ATI", 1000);                         // throws once the plug itself is gone
+                if (!nap(resting ? 30_000 : Math.min(20_000, 3000L + 3000L * tries))) return null;
+            }
+            return null;
+        }
+
+        /** Reads until the ignition goes off. */
+        void read(String p0) throws Exception {
+            long t0 = SystemClock.elapsedRealtime();
+            String p2 = elm.ask("0120", 2000), p4 = elm.ask("0140", 2000);
             List<Integer> pids = new ArrayList<>();
             for (int pid : CarCodec.PIDS) if (CarCodec.supported(pid <= 0x20 ? p0 : pid <= 0x40 ? p2 : p4, pid)) pids.add(pid);
             String proto = protocol();
+            if (proto.matches("[1-9A-C]") && !proto.equals(sp.getString("obdProto", ""))) sp.edit().putString("obdProto", proto).apply();
             boolean can = "6".equals(proto);                  // 11-bit CAN at 500k: what the door tables are for
             boolean anyCan = proto.length() == 1 && "6789".contains(proto);
-            String mk = who(can);
-            CarCodec.Profile doors = can && mk != null ? CarCodec.car(mk) : null;
+            CarCodec.Profile doors = null;
             List<Integer> heard = new ArrayList<>();
-            if (doors != null) {
-                Set<Integer> ids = new TreeSet<>();
-                for (CarCodec.Signal s : doors.signals) ids.add(s.id);
-                for (int id : ids) if (!quit && overhear(id, doors, 1200)) heard.add(id);
-                Diag.log("car", "door messages for " + mk + ": " + heard.size() + " of " + ids.size() + " heard");
-            }
-            profile = heard.isEmpty() ? null : doors;
-            Diag.log("car", "plug: values " + pids + ", CAN " + can);
-            tell("Reading the car");
-            setLive(true);
+            boolean known = false;
             long slowAt = 0, faultsAt = 0;
             int silent = 0;
             while (!quit) {
                 long now = SystemClock.elapsedRealtime();
-                if (faultsAt == 0 || checkNow || now - faultsAt > 5 * 60_000) {
-                    faultsAt = now;
-                    faults(anyCan);
-                }
-                if (slowAt == 0 || now - slowAt > 10_000) {   // fuel, temperatures, battery: they don't move fast
+                if (slowAt == 0 || now - slowAt > (resting ? 30_000 : 10_000)) {   // fuel, temperatures, battery: they don't move fast
                     slowAt = now;
                     boolean any = false;
                     for (int i = 0; i < CarCodec.PIDS.length && !quit; i++) {
@@ -663,11 +730,35 @@ final class CarLink {
                         any |= put(CarCodec.PID_KEYS[i], CarCodec.obd(CarCodec.PIDS[i], r));
                     }
                     if (!pids.contains(0x42)) put(CarCodec.VOLT, CarCodec.volts(elm.ask("ATRV", 1000)));
-                    if (!any && !pids.isEmpty() && ++silent >= 3) return;     // ignition off: start again later
-                    if (any) silent = 0;
+                    if (!any && !pids.isEmpty() && ++silent >= 3) { Diag.log("car", "the car stopped answering"); return; }     // ignition off: the plug stays
+                    if (any || pids.isEmpty()) {
+                        silent = 0;
+                        if (!live) {
+                            Diag.log("car", "first readings after " + (SystemClock.elapsedRealtime() - t0) + " ms, protocol " + proto + ", values " + pids);
+                            tell("Reading the car");
+                            setLive(true);
+                        }
+                    }
                 }
-                for (int id : heard) if (!quit) overhear(id, doors, 350);
-                if (values.expire(SystemClock.elapsedRealtime(), 40_000)) changed();
+                if (live && !known && !resting) {             // which car it is can wait until its readings show
+                    known = true;
+                    String mk = who(can);
+                    doors = can && mk != null ? CarCodec.car(mk) : null;
+                    if (doors != null) {
+                        Set<Integer> ids = new TreeSet<>();
+                        for (CarCodec.Signal s : doors.signals) ids.add(s.id);
+                        for (int id : ids) if (!quit && overhear(id, doors, 1200)) heard.add(id);
+                        Diag.log("car", "door messages for " + mk + ": " + heard.size() + " of " + ids.size() + " heard");
+                    }
+                    profile = heard.isEmpty() ? null : doors;
+                }
+                if (live && !resting && (faultsAt == 0 || checkNow || now - faultsAt > 5 * 60_000)) {
+                    faultsAt = now;
+                    faults(anyCan);
+                }
+                if (!resting) for (int id : heard) if (!quit) overhear(id, doors, 350);
+                if (values.expire(SystemClock.elapsedRealtime(), resting ? 100_000 : 40_000)) changed();
+                if (resting) { if (!nap(10_000)) return; slowAt = resting ? slowAt : 0; continue; }
                 for (int i = 0; i < (heard.isEmpty() ? 4 : 1) && !checkNow; i++) if (!nap(heard.isEmpty() ? 500 : 700)) return;
             }
         }

@@ -511,7 +511,7 @@ public class MainActivity extends Activity {
         // Do nothing while another app (maps, player) is in front: saves CPU + RAM on 2GB units.
         stopLocation();
         disconnectMedia();
-        car.stop();
+        car.rest();
         tyreFeed.stop();
         trips().watcher = null;
         MediaListener.attach(null, false);
@@ -1753,7 +1753,7 @@ public class MainActivity extends Activity {
         e.pkg = ri.activityInfo.packageName;
         e.label = String.valueOf(ri.loadLabel(pm));
         e.sys = (ri.activityInfo.applicationInfo.flags & android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0;
-        try { e.icon = toBitmap(ri.loadIcon(pm)); } catch (Exception ignored) { }
+        try { e.icon = toBitmap(sharpIcon(ri)); } catch (Exception ignored) { }
         return e;
     }
 
@@ -1766,12 +1766,30 @@ public class MainActivity extends Activity {
         booster.invalidateCarApps();
     }
 
+    /**
+     * The app's icon from its largest pictures. On a screen with few dots Android hands out a small one, about 51 px here,
+     * and stretching that to the size CarDash draws made every app icon soft.
+     */
+    Drawable sharpIcon(ResolveInfo ri) {
+        try {
+            int id = ri.getIconResource();
+            if (id != 0) {
+                Drawable d = pm.getResourcesForApplication(ri.activityInfo.applicationInfo).getDrawableForDensity(id, android.util.DisplayMetrics.DENSITY_XXHIGH, null);
+                if (d != null) return d;
+            }
+        } catch (Exception | OutOfMemoryError ignored) { }
+        return ri.loadIcon(pm);
+    }
+
+    /** Drawn four times as large and brought down in clean halves: finer edges than one jump to the small size. */
     Bitmap toBitmap(Drawable d) {
-        Bitmap b = Bitmap.createBitmap(iconPx, iconPx, Bitmap.Config.ARGB_8888);
-        Canvas c = new Canvas(b);
-        d.setBounds(0, 0, iconPx, iconPx);
-        d.draw(c);
-        return b;
+        int big = iconPx * 4;
+        Bitmap b = Bitmap.createBitmap(big, big, Bitmap.Config.ARGB_8888);
+        d.setBounds(0, 0, big, big);
+        d.draw(new Canvas(b));
+        Bitmap s = CarArt.scaleHQ(b, iconPx, iconPx);
+        if (s != b) b.recycle();
+        return s;
     }
 
     /** The road scene animates only while it can actually be seen. */
@@ -2160,7 +2178,8 @@ public class MainActivity extends Activity {
         int ends = dk(20);
         if (port) dock.setPadding(ends, 0, ends, 0); else dock.setPadding(0, ends, 0, ends);
         int room = (port ? getResources().getDisplayMetrics().widthPixels - 2 * dk(20) : dock.getHeight() > 0 ? dock.getHeight() : dk(612)) - 2 * ends;
-        dockBtn = Math.min(dk(76), room / keys.size());
+        dockBtn = Math.min(dk(76), room / keys.size()) & ~1;
+        int line = Math.max(24, Math.round(dockBtn * 0.49f / 12) * 12);      // the icons are drawn on a grid of 24: at 36 or 48 px their lines fall on whole dots
         for (int i = 0; i < keys.size(); i++) {
             if (i > 0) {
                 View g = new View(this);
@@ -2168,8 +2187,9 @@ public class MainActivity extends Activity {
             }
             ImageButton b = (ImageButton) keys.get(i);
             // app icons are rendered at exactly iconPx: pad so they're drawn 1:1 (no blurry rescale)
-            int p = "line".equals(b.getTag()) ? Math.round(dockBtn * 0.27f) : Math.max(dk(6), (dockBtn - iconPx) / 2);
+            int p = "line".equals(b.getTag()) ? (dockBtn - line) / 2 : Math.max(0, (dockBtn - iconPx) / 2);
             b.setPadding(p, p, p, p);
+            if (!"line".equals(b.getTag())) b.setScaleType(ImageView.ScaleType.CENTER);
             dock.addView(b, new LinearLayout.LayoutParams(dockBtn, dockBtn));
         }
     }
@@ -3323,6 +3343,7 @@ public class MainActivity extends Activity {
     private long leftAt;
     private String launched;                                 // opened from here last
     private List<AppEntry> linkApps;                         // everything on this unit that carries a phone, likeliest first
+    private static boolean linkPicked;                       // the owner said which: only what is really in front changes it
     private static String linkNow, linkScreen;               // the one in use, and its screen when it has no icon of its own
     private final Runnable linkLook = this::lookLink;
 
@@ -3345,21 +3366,47 @@ public class MainActivity extends Activity {
         String own = linkOwn();
         if (own != null) return own;
         if (linkNow != null) return linkNow;
-        String last = sp.getString("linkLast", null);
+        String last = sp.getString("linkFront", null);
         if (last != null && installed(last)) return last;
-        return linkApps().isEmpty() ? null : linkApps().get(0).pkg;
+        List<AppEntry> all = linkApps();
+        if (all.isEmpty()) return null;
+        String[] l = new String[all.size()];
+        for (int i = 0; i < l.length; i++) l[i] = all.get(i).label;
+        return all.get(Math.max(0, Link.forPhone(l, (linkSigns & 8) != 0))).pkg;       // named for this kind of phone, if one is
     }
+
+    /** More than one app could be it, and nothing has shown which. */
+    boolean linkUnsure() {
+        String last = sp.getString("linkFront", null);
+        return linkOwn() == null && linkNow == null && (last == null || !installed(last)) && linkApps().size() > 1;
+    }
+
+    /** Asked once, on the first tap. After that CarDash follows the one that was really open. */
+    private void askLink() {
+        final List<AppEntry> all = linkApps();
+        String[] n = new String[all.size() + 1];
+        for (int i = 0; i < all.size(); i++) n[i] = all.get(i).label;
+        n[all.size()] = "Another app";
+        new AlertDialog.Builder(this, dlg()).setTitle("Which app is your phone on?")
+                .setItems(n, (d, w) -> {
+                    if (w < all.size()) { pickedLink(all.get(w).pkg); return; }
+                    pickApp("Android Auto or CarPlay app", null, false, p -> { if (p != null) { sp.edit().putString("linkApp", p).apply(); pickedLink(p); } });
+                }).setNegativeButton("Cancel", null).show();
+    }
+
+    private void pickedLink(String pkg) { linkPicked = true; linkUse(pkg); lookLink(); openLink(); }
 
     private void linkUse(String pkg) {
         if (pkg == null || pkg.equals(linkNow)) return;
         linkNow = pkg;
-        sp.edit().putString("linkLast", pkg).apply();
+        sp.edit().putString("linkFront", pkg).apply();
+        Diag.log("link", "now " + pkg);
     }
 
     private boolean isLink(String pkg) {
         if (pkg == null) return false;
         String own = linkOwn();
-        return own != null ? pkg.equals(own) : pkg.equals("com.google.android.projection.gearhead") || Link.fits(pkg, labelOf(pkg)) > 0;
+        return own != null && pkg.equals(own) || Link.fits(pkg, labelOf(pkg)) > 0;
     }
 
     String linkName() {
@@ -3370,7 +3417,9 @@ public class MainActivity extends Activity {
     }
 
     void openLink() {
+        if (linkUnsure()) { askLink(); return; }
         String p = linkApp();
+        Diag.log("link", "back to " + p);
         Intent i = p == null ? null : pm.getLaunchIntentForPackage(p);
         if (i == null && p != null && linkScreen != null && linkScreen.startsWith(p + "/"))
             i = new Intent(Intent.ACTION_MAIN).setClassName(p, linkScreen.substring(p.length() + 1));
@@ -3408,7 +3457,7 @@ public class MainActivity extends Activity {
         });
     }
 
-    void linkChanged() { linkNow = null; if (resumed) lookLink(); }
+    void linkChanged() { linkNow = null; linkPicked = false; if (resumed) lookLink(); }
 
     private volatile int linkSigns;                          // Link's signs, and 8 for an iPhone on the cable
     private volatile String linkSound;                       // the one that plays right now
@@ -3421,12 +3470,13 @@ public class MainActivity extends Activity {
             linkSigns = readSigns(all);
             ui.post(() -> {
                 if (!resumed) return;
-                if (linkOwn() == null) {
-                    if (linkSound != null) linkUse(linkSound);
+                if (linkOwn() == null && !linkPicked) {
+                    if (linkSound != null && linkNow == null) linkUse(linkSound);
                     else if ((linkSigns & Link.USB) != 0 && all.size() > 1) {
                         String[] l = new String[all.size()];
                         for (int i = 0; i < l.length; i++) l[i] = all.get(i).label;
-                        linkUse(all.get(Link.forPhone(l, (linkSigns & 8) != 0)).pkg);
+                        int at = Link.forPhone(l, (linkSigns & 8) != 0);
+                        if (at >= 0) linkUse(all.get(at).pkg);
                     }
                 }
                 boolean on = link.look(linkSigns & 7, SystemClock.elapsedRealtime());

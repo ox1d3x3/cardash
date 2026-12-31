@@ -3,6 +3,18 @@
 All notable changes to CarDash. Versions follow `MAJOR.MINOR[.PATCH]`; pre-releases are tagged
 `vX.Y-betaN`. Each `## vX.Y` section below becomes the notes of the matching GitHub release.
 
+## v4.12 — 2026-12-31
+
+### Fixed
+- **Back to Android Auto** could open the CarPlay app on units with a separate app for each. It now prefers the
+  app that was really open. If CarDash can't tell, the first tap asks which one your phone is on and remembers.
+- **OBD-II plug**: it was disconnected each time another app came in front, and again whenever the car didn't
+  answer. It now stays connected, and only reads less often while another app shows. A dropped connection is
+  tried again at once. Readings show first; the make of car, doors and fault codes follow.
+- **Finding the plug** no longer waits for every serial line to be tried first.
+- **Sharper app icons**: they were made from small pictures and stretched. They now come from the largest ones.
+- **Sharper line icons and text**: icon lines fall on whole dots of the screen, and small text is a little bolder.
+
 ## v4.11 — 2026-12-31
 
 ### Added

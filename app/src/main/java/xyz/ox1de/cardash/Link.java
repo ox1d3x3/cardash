@@ -50,10 +50,12 @@ final class Link {
             "gb.xxy.hr", "headunitrevived", "ca.yyx.hu"};
     private static final String[] WORDS = {"zlink", "z-link", "tlink", "rlink", "r-link", "carplay", "car play", "android auto", "androidauto", "autokit", "speedplay", "easyconn", "headunit", "carbit"};
 
+    static final String GEARHEAD = "com.google.android.projection.gearhead";
+
     /** 0 = surely not, higher = likelier. */
     static int fits(String pkg, String label) {
         String p = pkg == null ? "" : pkg.toLowerCase(Locale.US), l = label == null ? "" : label.toLowerCase(Locale.US);
-        if (p.equals("com.google.android.projection.gearhead")) return 0;            // the phone's half: does nothing on a head unit
+        if (p.equals(GEARHEAD)) return 1;                        // meant for phones, but a few units carry it as their Android Auto: the last guess
         for (int i = 0; i < APPS.length; i++) if (p.contains(APPS[i])) return 100 - i;
         for (int i = 0; i < WORDS.length; i++) if (p.contains(WORDS[i]) || l.contains(WORDS[i])) return 50 - i;
         return 0;
@@ -63,11 +65,13 @@ final class Link {
 
     private static boolean android(String label) { return label != null && label.toLowerCase(Locale.US).contains("android"); }
 
-    /** Some units have one app for Android phones and another for iPhones. @return which of these labels is for this phone; the first if they don't say */
+    /** Some units have one app for Android phones and another for iPhones. @return which of these labels is for this phone; -1 if they don't say */
     static int forPhone(String[] labels, boolean iphone) {
         for (int i = 0; i < labels.length; i++) if (iphone ? labels[i].toLowerCase(Locale.US).replace(" ", "").contains("carplay") : android(labels[i])) return i;
-        if (iphone) for (int i = 0; i < labels.length; i++) if (!android(labels[i])) return i;
-        return 0;
+        if (labels.length == 1) return 0;
+        int other = -1;                                          // one is Android's and just one is not: that one is the iPhone's
+        if (iphone) for (int i = 0; i < labels.length; i++) if (!android(labels[i])) { if (other >= 0) return -1; other = i; }
+        return other;
     }
 
     /**

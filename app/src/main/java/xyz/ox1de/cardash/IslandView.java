@@ -420,17 +420,20 @@ public class IslandView extends View {
         fill.setColor(INK);
         c.drawCircle(x, 26, 26 * k, fill);
         if (bubble == MUSIC) cover(c, x - 17, 9, 34, 17, k);
-        else if (bubble == NAV) icon(c, iNav, x - 13, 13, 26, BLUE, k);
-        else if (bubble == LINK) icon(c, iLink, x - 13, 13, 26, GREEN, k);
-        else if (bubble == MESSAGE) icon(c, iMsg, x - 13, 13, 26, BLUE, k);
-        else if (bubble == DOOR) icon(c, iDoor, x - 13, 13, 26, AMBER, k);
-        else if (bubble == WARN) icon(c, iWarn, x - 13, 13, 26, AMBER, k);
-        else if (bubble == CALL) icon(c, iPhone, x - 13, 13, 26, GREEN, k);
+        else if (bubble == NAV) icon(c, iNav, x - 12, 14, 24, BLUE, k);
+        else if (bubble == LINK) icon(c, iLink, x - 12, 14, 24, GREEN, k);
+        else if (bubble == MESSAGE) icon(c, iMsg, x - 12, 14, 24, BLUE, k);
+        else if (bubble == DOOR) icon(c, iDoor, x - 12, 14, 24, AMBER, k);
+        else if (bubble == WARN) icon(c, iWarn, x - 12, 14, 24, AMBER, k);
+        else if (bubble == CALL) icon(c, iPhone, x - 12, 14, 24, GREEN, k);
     }
+
+    /** The nearest place where a picture falls on whole dots of the screen; between dots it looks soft. */
+    private float whole(float v) { return Math.round(v * u) / u; }
 
     private void icon(Canvas c, Drawable d, float x, float y, float s, int color, float a) {
         int sv = c.save();
-        c.translate(x, y);
+        c.translate(whole(x), whole(y));
         c.scale(s / 96f, s / 96f);
         d.setBounds(0, 0, 96, 96);
         d.setTint(color);
@@ -483,11 +486,11 @@ public class IslandView extends View {
                 text(c, txt, title, x + 46, 33, 20, al(WHITE, a), right - 36 - x - 46);
                 break;
             case NAV:
-                if (navIcon != null) navIcon(c, x, 11, 30, a); else icon(c, iNav, x, 13, 26, BLUE, a);
+                if (navIcon != null) navIcon(c, x, 11, 30, a); else icon(c, iNav, x + 1, 14, 24, BLUE, a);
                 text(c, bold, navTitle, x + 40, 33, 20, al(WHITE, a), right - x - 40);
                 break;
             case LINK:
-                icon(c, iLink, x, 13, 26, GREEN, a);
+                icon(c, iLink, x + 1, 14, 24, GREEN, a);
                 text(c, bold, "Back to " + linkName, x + 38, 33, 20, al(WHITE, a), right - x - 38);
                 break;
             case VOLUME: {
@@ -502,23 +505,23 @@ public class IslandView extends View {
                 break;
             }
             case MESSAGE:
-                icon(c, iMsg, x, 13, 26, BLUE, a);
+                icon(c, iMsg, x + 1, 14, 24, BLUE, a);
                 text(c, txt, msgFrom, x + 38, 33, 20, al(WHITE, a), right - x - 38);
                 break;
             case DOOR:
-                icon(c, iDoor, x, 13, 26, AMBER, a);
+                icon(c, iDoor, x + 1, 14, 24, AMBER, a);
                 text(c, bold, doorText, x + 38, 33, 20, al(AMBER, a), right - x - 38);
                 break;
             case WARN:
-                icon(c, iWarn, x, 13, 26, AMBER, a);
+                icon(c, iWarn, x + 1, 14, 24, AMBER, a);
                 text(c, bold, warnText, x + 38, 33, 20, al(AMBER, a), right - x - 38);
                 break;
             case ASK:
-                icon(c, iMic, x, 13, 26, BLUE, a);
+                icon(c, iMic, x + 1, 14, 24, BLUE, a);
                 text(c, txt, askText, x + 38, 33, 20, al(WHITE, a), right - x - 38);
                 break;
             case CALL:
-                icon(c, iPhone, x, 13, 26, GREEN, a);
+                icon(c, iPhone, x + 1, 14, 24, GREEN, a);
                 text(c, txt, caller, x + 38, 33, 20, al(WHITE, a), right - x - 38);
                 break;
             default:
