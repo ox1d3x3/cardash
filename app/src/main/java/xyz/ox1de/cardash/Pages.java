@@ -33,12 +33,13 @@ import java.util.Locale;
  */
 final class Pages {
 
-    static final int NONE = -1, SETTINGS = 0, PERF = 1, CAR = 2, RAW = 3, TRIPS = 4, CARE = 5, HEALTH = 6, RULES = 7, RULE = 8, VOICE = 9, BOARD = 10, WEATHER = 11, LIMITS = 12, TYRES = 13, KEYS = 14, PARK = 15, WEEKS = 16, COLOURS = 17, RAIL = 18;
+    static final int NONE = -1, SETTINGS = 0, PERF = 1, CAR = 2, RAW = 3, TRIPS = 4, CARE = 5, HEALTH = 6, RULES = 7, RULE = 8, VOICE = 9, BOARD = 10, WEATHER = 11, LIMITS = 12, TYRES = 13, KEYS = 14, PARK = 15, WEEKS = 16, COLOURS = 17, RAIL = 18, SPORT = 19;
 
     final MainActivity a;
     final List<Integer> stack = new ArrayList<>();
     int section, scroll;
     private LinearLayout list;
+    private SportView sport;
     private ScrollView listScroll;
     private TextView rawTv, liveState;
     private LinearLayout liveBox;
@@ -85,6 +86,8 @@ final class Pages {
         if (!isOpen()) return;
         stack.clear();
         a.car.rawOn = false;
+        a.car.quick(false);
+        sport = null;
         a.sp.unregisterOnSharedPreferenceChangeListener(watch);
         a.ui.removeCallbacks(redraw);
         a.syncDriveActive();
@@ -128,6 +131,8 @@ final class Pages {
         Look L = a.look;
         a.page.setBackgroundColor(a.blurOn() ? (L.bg & 0xFFFFFF) | 0xB8000000 : L.bg);
         a.car.rawOn = top() == RAW;
+        a.car.quick(top() == SPORT);
+        sport = null;
         rawTv = null;
         liveBox = null;
         liveState = null;
@@ -145,12 +150,33 @@ final class Pages {
         b.setContentDescription(stack.size() > 1 ? "Back" : "Close");
         b.setOnClickListener(v -> back());
         head.addView(b, new LinearLayout.LayoutParams(k(66), k(66)));
-        TextView t = text(new String[]{"Settings", "Performance", "Car data", "Raw data", "Trips", "Car care", "Car health", "Routines", "Routine", "Voice control", "Your dashboard", "Weather", "Speed limits", "Tyre pressure", "Wheel buttons", "Parking", "Your driving", "Colours and wallpaper", "App rail"}[top()], 30, L.text, true);
+        TextView t = text(new String[]{"Settings", "Performance", "Car data", "Raw data", "Trips", "Car care", "Car health", "Routines", "Routine", "Voice control", "Your dashboard", "Weather", "Speed limits", "Tyre pressure", "Wheel buttons", "Parking", "Your driving", "Colours and wallpaper", "App rail", "Sport"}[top()], 30, L.text, true);
         t.setPadding(k(8), 0, 0, 0);
         head.addView(t);
         LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(MATCH, k(66));
         if (a.port) hl.topMargin = k(62);        // upright there is no room beside the island: start below it
         root.addView(head, hl);
+
+        if (top() == SPORT) {
+            head.addView(new View(a), lp(0, 1, 1f));
+            TextView rb = text("Red from " + a.sp.getInt("sportRed", 6000), 18, L.text2, false);
+            rb.setGravity(Gravity.CENTER);
+            rb.setPadding(k(20), 0, k(20), 0);
+            rb.setBackground(L.rippleRect(k(24)));
+            rb.setOnClickListener(v -> pickRed());
+            head.addView(rb, new LinearLayout.LayoutParams(WRAP, k(52)));
+            sport = new SportView(a);
+            LinearLayout.LayoutParams sl = lp(MATCH, 0, 1f);
+            sl.topMargin = k(14);
+            root.addView(sport, sl);
+            list = null;
+            listScroll = null;
+            FrameLayout.LayoutParams f = new FrameLayout.LayoutParams(MATCH, MATCH);
+            f.setMargins(k(32), k(8), k(32), k(24));
+            a.page.removeAllViews();
+            a.page.addView(root, f);
+            return;
+        }
 
         LinearLayout body = new LinearLayout(a);
         body.setOrientation(a.port ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
@@ -357,6 +383,7 @@ final class Pages {
                 int wk = a.wheelKeys.map.size();
                 row("Steering wheel buttons", wk == 0 ? "Teach CarDash what each one does" : wk == 1 ? "1 button taught" : wk + " buttons taught", () -> open(KEYS));
                 row("Weather", a.weatherOn() ? "On" : "Off. The forecast for where you are, and rain on the road", () -> open(WEATHER));
+                row("Sport look", "Engine speed, throttle, load, and a 0\u2013" + (a.mph() ? "60" : "100") + " stopwatch", () -> open(SPORT));
                 row("Trips", a.tripsOn() ? "On" : "Off. Distance, time and where the car stands", () -> open(TRIPS));
                 row("Parking", a.parkLine() != null ? a.parkLine() : a.parkOn() ? "On" : "Off. Where you left the car, and a parking timer", () -> open(PARK));
                 String due = a.serviceDue();
@@ -714,7 +741,23 @@ final class Pages {
     private String shownState = "";
 
     /** New readings: only the numbers are touched, not the page. */
+    /** New readings, or a new speed. */
+    void sportChanged() { if (sport != null) sport.update(); }
+
+    static final int[] REDS = {4000, 4500, 5000, 5500, 6000, 6500, 7000, 7500, 8000};
+
+    private void pickRed() {
+        String[] n = new String[REDS.length];
+        int now = -1;
+        for (int i = 0; i < n.length; i++) { n[i] = REDS[i] + " rpm"; if (REDS[i] == a.sp.getInt("sportRed", 6000)) now = i; }
+        new AlertDialog.Builder(a, a.dlg()).setTitle("Where the red begins").setSingleChoiceItems(n, now, (d, w) -> {
+            d.dismiss();
+            a.sp.edit().putInt("sportRed", REDS[w]).apply();
+        }).setNegativeButton("Cancel", null).show();
+    }
+
     void carChanged() {
+        sportChanged();
         if (top() == HEALTH) { String h = healthKey(); if (!h.equals(shownHealth)) refresh(); }
         if (top() == RAW && rawTv != null) {
             StringBuilder b = new StringBuilder();
@@ -753,7 +796,7 @@ final class Pages {
         if (a.lastSpeed > 1.4f) { a.toast("Do this parked"); return; }
         new AlertDialog.Builder(a, a.dlg())
                 .setTitle("Look for your car")
-                .setMessage("CarDash listens on this unit's serial lines for a CAN box, then tries any OBD-II plug you have paired in Bluetooth settings.\n\n"
+                .setMessage("CarDash listens on this unit's serial lines for a CAN box, then tries any OBD-II plug on a USB cable or paired in Bluetooth settings.\n\n"
                         + "Do it parked with the ignition on, and open and shut a door while it looks: some boxes only speak when something changes.\n\n"
                         + "If this unit's own software already uses the CAN box, the two share what the box says. If steering wheel buttons or the reversing camera "
                         + "start missing, turn car data off here and they come back.")
@@ -769,8 +812,8 @@ final class Pages {
     private void carRows() {
         final CarLink c = a.car;
         final boolean box = c.source() == CarLink.BOX, plug = c.source() == CarLink.OBD;
-        row("OBD-II Bluetooth plug", plug ? "In use. " + (c.make == null ? "Works with any car made since about 2008" : "Car recognised: " + makeName(c.make))
-                : "Works with nearly any car. Pair it in Bluetooth settings first", this::pickPlug);
+        row("OBD-II plug", plug ? "In use. " + (c.make == null ? "Works with any car made since about 2008" : "Car recognised: " + makeName(c.make))
+                : "Works with nearly any car. Over Bluetooth, or on a USB cable", this::pickPlug);
         row("CAN box type", box ? c.savedProfile().name : "Chosen automatically when a box is found", this::pickBox);
         row("Teach it a door", box && c.live ? "For a box CarDash can hear but doesn't know: open a door and it finds the signal" : "Needs a CAN box that is connected",
                 box && c.live ? this::teach : null);
@@ -797,15 +840,18 @@ final class Pages {
     }
 
     private void pickPlug() {
-        if (!a.car.mayUseBluetooth()) { a.requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT}, MainActivity.REQ_BT); return; }
+        final List<android.hardware.usb.UsbDevice> u = UsbLine.all(a, null);
+        if (u.isEmpty() && !a.car.mayUseBluetooth()) { a.requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT}, MainActivity.REQ_BT); return; }
         final List<BluetoothDevice> l = a.car.plugs(false);
         AlertDialog.Builder b = new AlertDialog.Builder(a, a.dlg()).setTitle("Which one is the plug?")
                 .setNegativeButton("Cancel", null)
                 .setNeutralButton("Bluetooth settings", (d, w) -> a.startSafe(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)));
-        if (l.isEmpty()) { b.setMessage("Nothing is paired yet, or Bluetooth is off. Pair the plug first (its code is usually 1234 or 0000), then come back."); b.show(); return; }
-        String[] n = new String[l.size()];
-        for (int i = 0; i < n.length; i++) n[i] = l.get(i).getName() == null ? l.get(i).getAddress() : l.get(i).getName();
-        b.setItems(n, (d, w) -> { a.car.usePlug(l.get(w).getAddress()); refresh(); }).show();
+        if (l.isEmpty() && u.isEmpty()) { b.setMessage("Bluetooth plug: nothing is paired yet, or Bluetooth is off. Pair it first (its code is usually 1234 or 0000), then come back.\n\nUSB plug: connect its cable to this unit, then come back."); b.show(); return; }
+        final int cables = u.size();
+        String[] n = new String[cables + l.size()];
+        for (int i = 0; i < cables; i++) n[i] = "USB cable (" + UsbLine.CHIPS[UsbLine.kind(u.get(i).getVendorId(), u.get(i).getProductId())] + ")";
+        for (int i = 0; i < l.size(); i++) n[cables + i] = l.get(i).getName() == null ? l.get(i).getAddress() : l.get(i).getName();
+        b.setItems(n, (d, w) -> { a.car.usePlug(w < cables ? UsbLine.id(u.get(w)) : l.get(w - cables).getAddress()); refresh(); }).show();
     }
 
     private void pickBox() {

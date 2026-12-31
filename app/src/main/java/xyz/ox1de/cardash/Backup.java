@@ -31,7 +31,7 @@ final class Backup {
             + "carView:I colours:I currency:S dock0:S dock1:S dock2:S dock3:S dock4:S dock5:S dockInit:B driverRight:B fahrenheit:B first:B glass:B greetName:S greetOn:B guide:S guides:B "
             + "immersive:B island:B islandMotion:I islandNotes:B islandReal:B keysEverywhere:B layout:I limitBeep:B limitOver:I limits:B linkApp:S linkBack:B linkName:I "
             + "motion:I mph:B obdAddr:S park:B plate:S player:S rearApp:S rearMode:I roadMove:B routes:B routines:S saverCar:B saverCat:B "
-            + "showDate:B showStatus:B side:I saverFacts:B saverMin:I saverMoveOff:B saverStyle:I theme:I trips:B tyreFront:F tyreRear:F tyreSpots:S tyreUnit:I tyres:B "
+            + "showDate:B showStatus:B side:I saverFacts:B saverMin:I saverMoveOff:B saverStyle:I sportBest:F sportBest60:F sportRed:I theme:I trips:B tyreFront:F tyreRear:F tyreSpots:S tyreUnit:I tyres:B "
             + "updAction:I updBeta:B updCheck:B voiceKey:B wall:I wallDrive:B weather:B weatherRoad:B wheelKeys:S";
 
     /** What stays behind: passwords, where the car is, and things only true of this unit right now. */

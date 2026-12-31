@@ -6,6 +6,7 @@ import android.bluetooth.BluetoothSocket;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.hardware.usb.UsbDevice;
 import android.os.Build;
 import android.os.Handler;
 import android.os.SystemClock;
@@ -42,6 +43,8 @@ final class CarLink {
     interface Listener {
         /** A reading or the state changed (UI thread, at most ~10 times a second). */
         void onCar();
+        /** The car's own speed in km/h, and when it was true (UI thread). Only while the sport look is open. */
+        default void onSpeed(float kmh, long at) { }
     }
 
     static final int OFF = 0, BOX = 1, OBD = 2;
@@ -63,6 +66,8 @@ final class CarLink {
     volatile long reportAt;             // when (elapsedRealtime)
     volatile boolean checkNow;          // the owner asked for a fresh look
     volatile boolean rawOn;             // the raw data page is open
+    volatile boolean fast;              // the sport look is open: engine and speed are asked for all the time
+    final Sport sport = new Sport();    // UI thread
     final ArrayDeque<String> raw = new ArrayDeque<>();
 
     private volatile Worker worker;
@@ -134,7 +139,16 @@ final class CarLink {
         if (source() == OBD && address.equals(sp.getString("obdAddr", "")) && w instanceof ObdWorker && ((ObdWorker) w).talking) { changed(); return; }
         stop();
         sp.edit().putInt("carSrc", OBD).putString("obdAddr", address).remove("obdMake").apply();
+        UsbLine.remember(ctx, address.startsWith("usb:") || sp.getBoolean("tyres", false));
         start();
+    }
+
+    /** Engine and speed as often as the plug can, for the sport look; or back to every now and then. */
+    void quick(boolean on) {
+        if (fast == on) return;
+        fast = on;
+        Worker w = worker;
+        if (w != null) w.wake();
     }
 
     /** Another make was chosen: the doors are looked up again, on the same connection. */
@@ -450,6 +464,19 @@ final class CarLink {
 
         /** @return true once a plug has answered */
         private boolean tryPlugs() throws Exception {
+            for (UsbDevice d : UsbLine.all(ctx, null)) {
+                if (quit) return false;
+                tell("Trying the USB cable");
+                if (!allowed(d, this)) continue;
+                Elm e = elm = new Elm(ctx, d);
+                boolean ok;
+                try { ok = !quit && e.connect() && e.hello(); } finally { e.close(); }
+                if (!ok || quit) continue;
+                sp.edit().putInt("carSrc", OBD).putString("obdAddr", UsbLine.id(d)).remove("obdMake").apply();
+                UsbLine.remember(ctx, true);
+                done("Found a plug on a USB cable");
+                return true;
+            }
             for (BluetoothDevice d : plugs(true)) {
                 if (quit) return false;
                 tell("Trying the plug \"" + d.getName() + "\"");
@@ -494,7 +521,7 @@ final class CarLink {
             finding = false;
             if (bytes) tell("Something is talking on this unit's serial line, but not in a way CarDash knows");
             else if (opened) tell("No box or plug found. The box may stay silent until a door opens, so try again and open one");
-            else tell("No plug is paired, and this unit doesn't let CarDash read its serial lines");
+            else tell("No plug is paired or plugged in, and this unit doesn't let CarDash read its serial lines");
         }
 
         static final int SILENT = 0, NOISE = 1, FOUND = 2;
@@ -571,14 +598,31 @@ final class CarLink {
         return r;
     }
 
+    private final java.util.Set<String> asked = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
+
+    /** Android asks the owner once for each time a cable is plugged in. Waits a while for the answer. */
+    boolean allowed(UsbDevice d, Worker w) {
+        android.hardware.usb.UsbManager m = UsbLine.manager(ctx);
+        if (m.hasPermission(d)) return true;
+        if (asked.add(d.getDeviceName())) UsbLine.ask(ctx, d);
+        w.tell("Android asks if CarDash may use the USB cable. Tick \"always\"");
+        for (int i = 0; i < 30 && !m.hasPermission(d); i++) if (!w.nap(1000)) return false;
+        return m.hasPermission(d);
+    }
+
     /** An ELM327-style adapter: one text command, one text answer ending in ">". */
     static final class Elm {
         final BluetoothDevice dev;
+        private final Context ctx;
+        private final UsbDevice cable;
+        UsbLine line;
         BluetoothSocket sock;
         InputStream in;
         OutputStream out;
 
-        Elm(BluetoothDevice d) { dev = d; }
+        Elm(BluetoothDevice d) { dev = d; ctx = null; cable = null; }
+
+        Elm(Context c, UsbDevice d) { dev = null; ctx = c; cable = d; }
 
         private static int way;                    // how the last connection was made: tried first next time
         int misses;                                // questions in a row without any end to the answer
@@ -586,6 +630,7 @@ final class CarLink {
         private volatile boolean closed;           // for good: a connection still being made must not come up afterwards
 
         boolean connect() {
+            if (cable != null) return plugIn();
             try { BluetoothAdapter.getDefaultAdapter().cancelDiscovery(); } catch (Exception ignored) { }   // a search for devices starves a connection
             int first = way;
             for (int n = 0; n < 3 && !closed; n++) {
@@ -609,9 +654,49 @@ final class CarLink {
             return false;
         }
 
+        private boolean plugIn() {
+            try {
+                UsbLine.taken = cable.getDeviceName();
+                if (cable.getDeviceName().equals(TyreFeed.using)) Thread.sleep(1800);        // the tyre receiver's listener lets go first
+                UsbLine l = line = new UsbLine(ctx, cable);
+                l.open();
+                if (closed) { drop(); return false; }
+                in = l.in;
+                out = l.out;
+                if (findSpeed()) return true;
+                Diag.log("car", "usb cable: no plug answers at any speed");
+            } catch (Exception e) {
+                if (!closed) Diag.log("car", "usb cable: " + e.getMessage());
+            }
+            drop();
+            return false;
+        }
+
+        private static int speed;                  // what the last one answered at
+
+        boolean findSpeed() throws Exception {
+            for (int i = speed > 0 ? -1 : 0; i < UsbLine.SPEEDS.length && !closed; i++) {
+                int b = i < 0 ? speed : UsbLine.SPEEDS[i];
+                line.speed(b);
+                for (int n = 0; n < 2; n++) {
+                    out.write('\r');                           // ends whatever it made of the last try
+                    until(250);
+                    while (in.available() > 0) in.read();
+                    out.write("ATI\r".getBytes("US-ASCII"));
+                    String r = until(700).toUpperCase(Locale.US);
+                    if (r.contains("ELM") || r.contains("OBD") || r.contains("STN")) { speed = b; Diag.log("car", "usb cable: " + UsbLine.CHIPS[line.kind] + " at " + b); return true; }
+                }
+            }
+            return false;
+        }
+
         void close() { closed = true; drop(); }
 
         private void drop() {
+            UsbLine l = line;
+            line = null;
+            if (l != null) l.close();
+            if (cable != null && cable.getDeviceName().equals(UsbLine.taken)) UsbLine.taken = null;
             BluetoothSocket s = sock;
             sock = null;
             try { if (s != null) s.close(); } catch (Exception ignored) { }
@@ -702,11 +787,16 @@ final class CarLink {
                 BluetoothDevice dev = null;
                 String addr = sp.getString("obdAddr", "");
                 for (BluetoothDevice d : plugs(false)) if (d.getAddress().equals(addr)) dev = d;
-                if (dev == null) {
+                boolean usb = addr.startsWith("usb:");
+                UsbDevice cord = null;
+                if (usb) for (UsbDevice d : UsbLine.all(ctx, addr)) { cord = d; if (fails % 2 == 0) break; }     // two alike: take turns
+                if (usb && cord == null) tell("The plug's USB cable isn't plugged in");
+                else if (usb && !allowed(cord, this)) tell("CarDash may not use the USB cable yet. Unplug it, plug it in again and allow it");
+                else if (dev == null && cord == null) {
                     tell(mayUseBluetooth() ? "The plug isn't paired, or Bluetooth is off" : "CarDash needs Bluetooth access for the plug");
                 } else {
                     tell("Connecting to the plug");
-                    elm = new Elm(dev);
+                    elm = usb ? new Elm(ctx, cord) : new Elm(dev);
                     long t0 = SystemClock.elapsedRealtime();
                     try {
                         if (!quit && elm.connect() && (elm.hello() || elm.hello())) {
@@ -733,6 +823,7 @@ final class CarLink {
                 checkNow = false;
                 changed();
                 fails++;
+                if (usb && cord == null) { if (!nap(resting ? 15_000 : 4000)) return; continue; }     // looking costs nothing
                 if (!nap(fails == 1 ? 1500 : Math.min(120_000L, 8_000L * (fails - 1)))) return;     // a dropped line comes back at once; plug out: less and less often
             }
         }
@@ -780,6 +871,7 @@ final class CarLink {
             List<Integer> heard = new ArrayList<>();
             boolean known = false;
             long slowAt = 0, faultsAt = 0;
+            boolean speed = CarCodec.supported(p0, 0x0D), throttle = CarCodec.supported(p0, 0x11), load = CarCodec.supported(p0, 0x04);
             int silent = 0;
             while (!quit) {
                 long now = SystemClock.elapsedRealtime();
@@ -821,11 +913,39 @@ final class CarLink {
                     faultsAt = now;
                     faults(anyCan);
                 }
+                if (fast && live && !resting) {
+                    long until = slowAt + 10_000;
+                    for (int n = 0; fast && !quit && !resting && !checkNow && SystemClock.elapsedRealtime() < until; n++) {
+                        long r0 = SystemClock.elapsedRealtime();
+                        if (pids.contains(0x0C)) dash(0x0C, CarCodec.RPM);
+                        if (speed) dash(0x0D, CarCodec.SPEED);
+                        if (n % 2 == 0 ? throttle : load) dash(n % 2 == 0 ? 0x11 : 0x04, n % 2 == 0 ? CarCodec.THROTTLE : CarCodec.LOAD);
+                        if (values.expire(SystemClock.elapsedRealtime(), 40_000)) changed();
+                        long left = r0 + 60 - SystemClock.elapsedRealtime();           // faster than the eye needs, slower than a spin
+                        if (left > 0 && !nap(left)) return;
+                    }
+                    continue;
+                }
                 if (!resting) for (int id : heard) if (!quit) overhear(id, doors, 350);
                 if (values.expire(SystemClock.elapsedRealtime(), resting ? 100_000 : 40_000)) changed();
                 if (resting) { if (!nap(10_000)) return; slowAt = resting ? slowAt : 0; continue; }
-                for (int i = 0; i < (heard.isEmpty() ? 4 : 1) && !checkNow; i++) if (!nap(heard.isEmpty() ? 500 : 700)) return;
+                for (int i = 0; i < (heard.isEmpty() ? 4 : 1) && !checkNow && !fast; i++) if (!nap(heard.isEmpty() ? 500 : 700)) return;
             }
+        }
+
+        private String one = "1";               // "stop after one answer" saves the plug's own waiting time; old ones don't know it
+
+        /** One reading for the sport look. */
+        void dash(int pid, int key) throws Exception {
+            long t = SystemClock.elapsedRealtime();
+            String r = elm.ask(String.format(Locale.US, "01%02X", pid) + one, 1000);
+            if (r.contains("?") && !one.isEmpty()) { one = ""; return; }
+            final float v = CarCodec.obd(pid, r);
+            if (!put(key, v)) return;
+            if (rawOn) addRaw(r.trim());
+            if (key != CarCodec.SPEED) return;
+            final long at = (t + SystemClock.elapsedRealtime()) / 2;
+            ui.post(() -> listener.onSpeed(v, at));
         }
 
         /** Asks for the engine light and the stored and pending faults. Never clears any. */

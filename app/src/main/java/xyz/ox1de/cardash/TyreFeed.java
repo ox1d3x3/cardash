@@ -10,7 +10,6 @@ import android.bluetooth.le.ScanFilter;
 import android.bluetooth.le.ScanRecord;
 import android.bluetooth.le.ScanResult;
 import android.bluetooth.le.ScanSettings;
-import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -53,6 +52,7 @@ final class TyreFeed {
     volatile String usb = "";                                    // one line for the page, "" = no receiver
     private Receiver receiver;
     private ScanCallback scan;
+    static volatile String proven, using;                         // the USB device sensors were heard on, and the one listened to
     private boolean asked;                                       // for the receiver, once until it is unplugged
 
     TyreFeed(MainActivity m) { a = m; }
@@ -65,8 +65,7 @@ final class TyreFeed {
     void turn(boolean on) {
         a.sp.edit().putBoolean("tyres", on).apply();
         // Android remembers "always allow this receiver" only for an app that says it handles it
-        a.getPackageManager().setComponentEnabledSetting(new ComponentName(a, TyrePlug.class),
-                on ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED : PackageManager.COMPONENT_ENABLED_STATE_DEFAULT, PackageManager.DONT_KILL_APP);
+        UsbLine.remember(a, on || a.sp.getString("obdAddr", "").startsWith("usb:"));
         if (on && !mayScan()) a.requestPermissions(new String[]{Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT}, MainActivity.REQ_CAPS);
         if (on) start(); else { stop(); caps.clear(); tyres.clear(); }
         a.tyresChanged();
@@ -221,8 +220,8 @@ final class TyreFeed {
             while (!quit) {
                 try {
                     UsbDevice d = null;
-                    if (m != null) for (UsbDevice x : m.getDeviceList().values()) if (fits(x)) d = x;
-                    if (d == null) { asked = false; tell(""); }
+                    if (m != null) for (UsbDevice x : m.getDeviceList().values()) if (fits(x) && !x.getDeviceName().equals(UsbLine.taken) && !maybePlug(x)) d = x;
+                    if (d == null) { asked = false; proven = null; tell(""); }
                     else if (m.hasPermission(d)) listen(m, d);
                     else {
                         tell("USB receiver found. Android asks if CarDash may use it");
@@ -239,6 +238,11 @@ final class TyreFeed {
             }
         }
 
+        /** The OBD plug's cable often has the same chip. Whichever one the plug may be on is left to it, unless sensors were heard there. */
+        private boolean maybePlug(UsbDevice x) {
+            return a.car.source() == CarLink.OBD && UsbLine.taken == null && !x.getDeviceName().equals(proven) && UsbLine.id(x).equals(a.sp.getString("obdAddr", ""));
+        }
+
         private void listen(UsbManager m, UsbDevice d) {
             UsbInterface f = d.getInterface(0);
             UsbEndpoint in = null;
@@ -248,6 +252,7 @@ final class TyreFeed {
             }
             UsbDeviceConnection c = in == null ? null : m.openDevice(d);
             if (c == null) { tell("The USB receiver doesn't open"); return; }
+            using = d.getDeviceName();
             try {
                 if (!c.claimInterface(f, true)) { tell("Another app is using the USB receiver"); return; }
                 // the chip's own start-up: 19200 baud, 8 bits, no parity, both lines ready
@@ -259,17 +264,19 @@ final class TyreFeed {
                 if (ok < 0) { tell("The USB receiver doesn't answer"); return; }
                 tell("USB receiver connected. Waiting for the sensors");
                 Tyres.Usb u = new Tyres.Usb(r -> {
+                    proven = d.getDeviceName();
                     tell("USB receiver connected");
                     a.ui.post(() -> got(r.wheel, r));
                 });
                 byte[] b = new byte[Math.max(32, in.getMaxPacketSize())];
-                while (!quit) {
+                while (!quit && !d.getDeviceName().equals(UsbLine.taken)) {
                     int n = c.bulkTransfer(in, b, b.length, 1500);
                     if (n > 0) u.feed(b, n);
                     else if (!m.getDeviceList().containsKey(d.getDeviceName())) return;      // unplugged
                     else if (n < 0) SystemClock.sleep(50);                                     // silence, or a hiccup: never spin
                 }
             } finally {
+                using = null;
                 try { c.releaseInterface(f); } catch (RuntimeException ignored) { }
                 c.close();
             }

@@ -289,7 +289,18 @@ public class MainActivity extends Activity {
             before.car.stop();
             if (!before.isFinishing()) { Diag.log("life", "an earlier dashboard was still there: closed"); before.finishAndRemoveTask(); }
         }
-        car = new CarLink(this, sp, ui, () -> { tyreFeed.fromCar(car.values); renderCar(); watchCar(); });
+        car = new CarLink(this, sp, ui, new CarLink.Listener() {
+            private long all;
+            @Override public void onCar() {
+                long now = SystemClock.uptimeMillis();
+                if (car.fast && now - all < 1000) { pages.sportChanged(); return; }        // the sport look is on top: the rest can wait
+                all = now;
+                tyreFeed.fromCar(car.values);
+                renderCar();
+                watchCar();
+            }
+            @Override public void onSpeed(float kmh, long at) { sportSpeed(kmh, at, Sport.PLUG); pages.sportChanged(); }
+        });
         wheelKeys = Keys.load(sp.getString("wheelKeys", null));
         greetBox = findViewById(R.id.greet);
         greetLabel = findViewById(R.id.greetLabel);
@@ -800,7 +811,7 @@ public class MainActivity extends Activity {
     static final String[] WIDTHS = {"Narrow, more road", "Standard", "Wide, bigger cards"};
     static final String[] SIDES = {"Cards and apps on the right", "Cards and apps on the left", "Cards on the right, apps on the left", "Cards on the left, apps on the right"};
     static final String[] CAM_KEYS = {"At the bottom, beside the GPS line", "On the app rail", "Both", "Nowhere"};
-    static final String[] CAR_TAPS = {"Nothing", "Opens the dash cam", "Opens the car's readings", "Turns the car: from behind or from above"};
+    static final String[] CAR_TAPS = {"Nothing", "Opens the dash cam", "Opens the car's readings", "Turns the car: from behind or from above", "Opens the sport look"};
     ImageButton camKey;
 
     private int choice(String key, int def, int n) { return Math.max(0, Math.min(n - 1, sp.getInt(key, def))); }
@@ -816,6 +827,7 @@ public class MainActivity extends Activity {
         int t = carTap();
         if (t == 1) openCam();
         else if (t == 2) pages.open(cardPage);
+        else if (t == 4) pages.open(Pages.SPORT);
         else if (t == 3) { sp.edit().putInt("carView", carView() == DriveView.REAR ? DriveView.TOP : DriveView.REAR).apply(); applyCar(); }
     }
 
@@ -1258,6 +1270,20 @@ public class MainActivity extends Activity {
         rememberPlace(l);
         weatherMoved(l);
         limitFeed.fix(l);
+        sportSpeed(s < 0 ? 0 : s * 3.6f, l.getElapsedRealtimeNanos() / 1_000_000, Sport.GPS);
+        pages.sportChanged();
+    }
+
+    /** For the stopwatch of the sport look. */
+    void sportSpeed(float kmh, long at, int from) {
+        Sport s = car.sport;
+        if (s.state == Sport.MOVING || s.state == Sport.READY) s.goal = mph() ? 96.56f : 100;
+        s.speed(kmh, at, from);
+        if (!s.fresh) return;
+        s.fresh = false;
+        String k = mph() ? "sportBest60" : "sportBest";
+        float best = sp.getFloat(k, 0);
+        if (best <= 0 || s.last < best) sp.edit().putFloat(k, s.last).apply();
     }
 
     void rememberPlace(Location l) {
@@ -3312,6 +3338,7 @@ public class MainActivity extends Activity {
             }
             case Voice.HOME: hushVoice(); if (drawerOpen) hideDrawer(); break;
             case Voice.SAVER: hushVoice(); showSaver(true); break;
+            case Voice.SPORT: hushVoice(); if (drawerOpen) hideDrawer(); pages.open(Pages.SPORT); break;
             case Voice.CAMERA: hushVoice(); openCam(); break;
             case Voice.SETTINGS: hushVoice(); showSettings(); break;
             case Voice.APPS: hushVoice(); showDrawer(); break;

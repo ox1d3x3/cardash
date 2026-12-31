@@ -25,13 +25,14 @@ final class CarCodec {
 
     static final int DOOR_FL = 0, DOOR_FR = 1, DOOR_RL = 2, DOOR_RR = 3, BOOT = 4, BONNET = 5, HANDBRAKE = 6, REVERSE = 7,
             LIGHTS = 8, FUEL = 9, FUEL_L = 10, VOLT = 11, OUTSIDE = 12, COOLANT = 13, RPM = 14,
-            DOOR_DRIVER = 15, DOOR_PASS = 16, TYRE_FL = 17, COUNT = 21;       // tyres: FL, FR, RL, RR in kPa
+            DOOR_DRIVER = 15, DOOR_PASS = 16, TYRE_FL = 17,       // tyres: FL, FR, RL, RR in kPa
+            SPEED = 21, THROTTLE = 22, LOAD = 23, COUNT = 24;
     static final String[] KEYS = {"door_fl", "door_fr", "door_rl", "door_rr", "boot", "bonnet", "handbrake", "reverse",
             "lights", "fuel", "fuel_litres", "battery", "outside", "coolant", "rpm", "door_driver", "door_passenger",
-            "tyre_fl", "tyre_fr", "tyre_rl", "tyre_rr"};
+            "tyre_fl", "tyre_fr", "tyre_rl", "tyre_rr", "speed", "throttle", "load"};
     static final String[] NAMES = {"Front left door", "Front right door", "Rear left door", "Rear right door", "Boot", "Bonnet",
             "Handbrake", "Reverse", "Lights", "Fuel", "Fuel", "Battery", "Outside", "Engine", "Engine speed", "Driver's door", "Passenger's door",
-            "Front left tyre", "Front right tyre", "Rear left tyre", "Rear right tyre"};
+            "Front left tyre", "Front right tyre", "Rear left tyre", "Rear right tyre", "Speed", "Throttle", "Engine load"};
 
     static final class Values {
         private final float[] v = new float[COUNT];
@@ -426,7 +427,8 @@ final class CarCodec {
             switch (pid) {
                 case 0x0C: return b < 0 ? Float.NaN : (a * 256 + b) / 4f;
                 case 0x05: case 0x46: return a - 40;
-                case 0x2F: return a * 100f / 255f;
+                case 0x0D: return a;
+                case 0x2F: case 0x04: case 0x11: return a * 100f / 255f;
                 case 0x42: return b < 0 ? Float.NaN : (a * 256 + b) / 1000f;
                 default: return Float.NaN;
             }
