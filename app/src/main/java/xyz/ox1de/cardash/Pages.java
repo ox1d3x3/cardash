@@ -527,12 +527,12 @@ final class Pages {
             else ask("Dash cam on the dashboard", load(sixty, road, isl, link, glass, true), "The unit decodes video for the whole drive. Opening the camera full screen when you need it is lighter.", () -> a.setLayoutMode(1));
         });
         if (Build.VERSION.SDK_INT >= 31) {
-            heavy("Live glass blur", "Blurs the dashboard behind menus", glass, on -> {
+            heavy("Frosted glass", "The road glows softly through the cards and behind menus", glass, on -> {
                 Runnable r = () -> { sp.edit().putBoolean("glass", on).apply(); a.applyTheme(a.look); a.blurBehind(true); };
-                if (on) ask("Live glass blur", load(sixty, road, isl, link, true, cam), null, r); else r.run();
+                if (on) ask("Frosted glass", load(sixty, road, isl, link, true, cam), null, r); else r.run();
             });
         } else {
-            row("Live glass blur", "Needs Android 12. This unit has " + Build.VERSION.RELEASE, null);
+            row("Frosted glass", "Needs Android 12. This unit has " + Build.VERSION.RELEASE, null);
         }
         row("Use what suits this unit", "Puts every switch here back to CarDash's own choice", () -> {
             sp.edit().putBoolean("island", true).putBoolean("roadMove", true).putBoolean("glass", a.unit.tier == Unit.STRONG && Build.VERSION.SDK_INT >= 31).apply();

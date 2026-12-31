@@ -623,7 +623,7 @@ public class MainActivity extends Activity {
         }
         if (code == 2) { // camera, for the rear view
             boolean ok = res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED;
-            if (ok) startRear(); else if (camOpen && camRearOn) setCamStatus("Camera access was refused, so the rear view can't be shown.");
+            if (ok) startRear(); else if (camOpen && rearOn()) rearSay("Camera access was refused, so the rear view can't be shown.");
             return;
         }
         if (code == REQ_MIC) { if (res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED) setVoiceKey(true); return; }
@@ -674,6 +674,7 @@ public class MainActivity extends Activity {
         port = c.orientation == Configuration.ORIENTATION_PORTRAIT;
         k = port ? Math.min(m.widthPixels / 720f, m.heightPixels / 1280f) : Math.min(m.widthPixels / 1280f, m.heightPixels / 720f);
         sizeDash(m.widthPixels, m.heightPixels);
+        placeCams();
         if (gridAdapter != null) buildDock();
     }
 
@@ -1682,7 +1683,7 @@ public class MainActivity extends Activity {
     void applyMediaTint() {
         if (look == null || mediaCard == null) return;
         if (artTint == 0) {
-            mediaCard.setBackground(look.card(dk(36)));
+            mediaCard.setBackground(card(dk(36)));
             prog.setProgressTintList(look.csl(look.accent));
             island.setArt(artBmp, 0);
             saver.setArt(artBmp, 0);
@@ -1694,7 +1695,7 @@ public class MainActivity extends Activity {
         android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.TL_BR, new int[]{wash, look.card, look.card});
         g.setCornerRadius(dk(36));
-        mediaCard.setBackground(g);
+        mediaCard.setBackground(glass == null ? g : glass.pane(dk(36), wash));
         // readable accent: deep on the light theme, bright on the dark one
         float[] a = {hsv[0], Math.max(hsv[1], 0.45f), look.light ? Math.min(hsv[2], 0.55f) : Math.max(hsv[2], 0.85f)};
         if (!look.light) a[1] = Math.min(a[1], 0.65f);
@@ -2575,6 +2576,7 @@ public class MainActivity extends Activity {
         boolean want = !wallKey.isEmpty() && wallIv.getDrawable() != null && (parked || sp.getBoolean("wallDrive", false));
         if (want == wallOn) { if (wallKey.isEmpty() && wallIv.getVisibility() != View.VISIBLE) wallIv.setImageDrawable(null); return; }
         wallOn = want;
+        if (glass != null) glass.again();
         wallIv.animate().cancel();
         carBox.setVisibility(View.VISIBLE);
         if (want) wallIv.setVisibility(View.VISIBLE);
@@ -3084,7 +3086,7 @@ public class MainActivity extends Activity {
         if (rearMode() != 1) { toast("Choose the head unit's camera first: Settings, Cameras"); return; }
         openCam();
         if (!camOpen) return;                          // it asked something first
-        switchCam(true);
+        switchCam(REAR);
         showGuide();
         guide.adjust(true);
         showGuide();
@@ -3950,6 +3952,20 @@ public class MainActivity extends Activity {
     /** Real blur needs Android 12's render effects; older units simply get a solid background. */
     boolean blurOn() { return Build.VERSION.SDK_INT >= 31 && sp.getBoolean("glass", false); }
 
+    private Glass glass;                                   // null: solid cards
+
+    /** Turns the cards to glass or back; the caller paints them again. */
+    private void syncGlass() {
+        boolean on = blurOn();
+        if (on == (glass != null)) return;
+        glass = on ? new Glass(this) : null;
+        ((RoadBox) carBox).glass = glass;
+        carBox.invalidate();
+    }
+
+    /** The ground of a card on the dashboard. */
+    Drawable card(float r) { return glass == null ? look.card(r) : glass.pane(r, 0); }
+
     void blurBehind(boolean on) {
         if (Build.VERSION.SDK_INT < 31) return;
         mainView.setRenderEffect(on && blurOn()
@@ -4062,6 +4078,7 @@ public class MainActivity extends Activity {
     void applyTheme(Look L) {
         Diag.log("ui", "theme " + (L.light ? "light" : "dark"));
         look = L;
+        syncGlass();
         Window w = getWindow();
         w.setBackgroundDrawable(new ColorDrawable(L.bg)); // the only full-screen fill (root has none)
         w.setStatusBarColor(L.bg);
@@ -4075,21 +4092,21 @@ public class MainActivity extends Activity {
         }
         applyImmersive();
 
-        mediaCard.setBackground(L.card(dk(36)));
-        widgetCard.setBackground(L.card(dk(36)));
-        carCard.setBackground(L.card(dk(36)));
+        mediaCard.setBackground(card(dk(36)));
+        widgetCard.setBackground(card(dk(36)));
+        carCard.setBackground(card(dk(36)));
         carCard.setForeground(L.rippleRect(dk(36)));
         tripBox.look(L, k);
         clockBox.look(L, k);
         weatherBox.look(L, k);
         renderWeather();
-        tyreBox.setBackground(L.card(dk(36)));
+        tyreBox.setBackground(card(dk(36)));
         tyreBox.setForeground(L.rippleRect(dk(36)));
         renderTyres();
-        statusBox.setBackground(L.card(dp(23)));
-        camKey.setBackground(new android.graphics.drawable.RippleDrawable(L.csl(L.ripple), L.card(dp(23)), null));
+        statusBox.setBackground(card(dp(23)));
+        camKey.setBackground(new android.graphics.drawable.RippleDrawable(L.csl(L.ripple), card(dp(23)), null));
         camKey.setImageTintList(L.csl(L.text));
-        dock.setBackground(L.card(dk(46)));
+        dock.setBackground(card(dk(46)));
         gauge.track = L.track;
         gauge.on = L.accent;
         gauge.mark = L.warn;
@@ -4246,8 +4263,11 @@ public class MainActivity extends Activity {
         reg(wakeRx, new IntentFilter(Intent.ACTION_SCREEN_ON));
         camTile.setOnLongClickListener(v -> { showCamSettings(); return true; });
         findViewById(R.id.camClose).setOnClickListener(v -> closeCam());
-        camFront.setOnClickListener(v -> switchCam(false));
-        camRear.setOnClickListener(v -> switchCam(true));
+        camFront.setOnClickListener(v -> chooseCam(FRONT));
+        camRear.setOnClickListener(v -> chooseCam(REAR));
+        camBothKey = findViewById(R.id.camBothKey);
+        rearNote = findViewById(R.id.rearNote);
+        camBothKey.setOnClickListener(v -> chooseCam(BOTH));
         camView.setOnClickListener(v -> toggleCamBar());
         camStatus.setOnClickListener(v -> { if (camHasFailed) showCamLog(); else toggleCamBar(); });
         camSurface.getHolder().addCallback(new SurfaceCb(0));
@@ -4385,6 +4405,7 @@ public class MainActivity extends Activity {
         }
         camOpen = true;
         camRearOn = false;
+        camBoth = rearMode() == 1 && sp.getBoolean("camBoth", false);
         camHalted = false;
         ui.removeCallbacks(camRetry);
         hideDrawer();
@@ -4392,12 +4413,8 @@ public class MainActivity extends Activity {
         drive.setActive(false);
         syncIsland();
         camHasFailed = false;
-        camLive.setVisibility(camPlayingNow ? View.VISIBLE : View.GONE);
-        if (camPlayingNow) camStatus.setVisibility(View.GONE); else setCamStatus("Connecting…");
         camRear.setVisibility(rearMode() != 0 ? View.VISIBLE : View.GONE);
-        camFrame.setVisibility(View.VISIBLE);
-        rearAspect.setVisibility(View.GONE);
-        paintCamChips();
+        camBothKey.setVisibility(rearMode() == 1 ? View.VISIBLE : View.GONE);
         camBar.animate().cancel();
         camBar.setAlpha(1f);
         camBar.setVisibility(View.VISIBLE);
@@ -4406,7 +4423,7 @@ public class MainActivity extends Activity {
         // with a live tile, keep the dashboard until the video has moved to the full-screen surface
         if (!(dashLayout() && tileReady && cam != null)) mainView.setVisibility(View.INVISIBLE);
         updateCamInfo();
-        updateCamSession();
+        showCams();
     }
 
     void closeCam() {
@@ -4416,6 +4433,7 @@ public class MainActivity extends Activity {
         camLinkOk = false; // the override was for this viewing only
         camRearOn = false;
         ui.removeCallbacks(hideCamBar);
+        vis(rearAspect, false);
         stopRear();
         mainView.setVisibility(View.VISIBLE);
         syncDriveActive();
@@ -4439,40 +4457,92 @@ public class MainActivity extends Activity {
         updateCamSession();
     }
 
-    void switchCam(boolean toRear) {
-        if (toRear && rearMode() == 2) {
+    static final int FRONT = 0, REAR = 1, BOTH = 2;
+
+    /** Front and rear next to each other. The front counts as the one shown (camRearOn is false), the rear runs beside it. */
+    boolean camBoth;
+    TextView camBothKey, rearNote;
+
+    private boolean rearWasAlone;
+
+    int camShown() { return camBoth ? BOTH : camRearOn ? REAR : FRONT; }
+
+    boolean rearOn() { return camRearOn || camBoth; }
+
+    /** A tap on the bar: whether both were wanted is remembered for the next time. */
+    void chooseCam(int to) {
+        if (to != REAR) sp.edit().putBoolean("camBoth", to == BOTH).apply();
+        switchCam(to);
+    }
+
+    void switchCam(int to) {
+        if (to != FRONT && rearMode() == 2) {
             String app = sp.getString("rearApp", null);
             if (app != null) { closeCam(); launch(app); }
             else toast("Choose the rear camera app in Settings → Dash cam");
             return;
         }
-        if (toRear == camRearOn) {
-            if (!toRear && camHasFailed) { // retry the dash cam
-                camHasFailed = false;
-                camHalted = false;
-                ui.removeCallbacks(camRetry);
-                setCamStatus("Connecting…");
-                stopCam();
-                updateCamSession();
-            }
-            return;
+        if (camHasFailed && to != REAR) { // retry the dash cam
+            camHasFailed = false;
+            camHalted = false;
+            ui.removeCallbacks(camRetry);
+            setCamStatus("Connecting…");
+            stopCam();
+            if (to == camShown()) { updateCamSession(); return; }
         }
-        camRearOn = toRear;
+        if (to == camShown()) return;
+        camRearOn = to == REAR;
+        camBoth = to == BOTH;
+        if (camBoth && unit.tier == Unit.LIGHT && !sp.getBoolean("camBothTold", false)) {
+            sp.edit().putBoolean("camBothTold", true).apply();
+            toast("Two live pictures are a lot for this unit. If they stutter, show one");
+        }
+        showCams();
+    }
+
+    /** Puts the chosen pictures on the screen: one full size, or two side by side (one above the other when upright). */
+    private void showCams() {
         paintCamChips();
-        camLive.setVisibility(View.GONE);
         camHasFailed = false;
-        if (toRear) {
-            setCamStatus("Opening the rear camera…");
-            camFrame.setVisibility(View.GONE);      // dash cam keeps streaming (Dash cam layout) or stops
-            rearAspect.setVisibility(View.VISIBLE);  // surfaceCreated -> startRear()
+        CharSequence said = rear == null ? null : rearNote.getVisibility() == View.VISIBLE ? rearNote.getText()
+                : camBoth && camStatus.getVisibility() == View.VISIBLE && rearWasAlone ? camStatus.getText() : null;      // the rear's trouble moves along
+        rearWasAlone = camRearOn;
+        vis(rearNote, false);
+        placeCams();
+        vis(camFrame, !camRearOn);                      // hidden, the dash cam keeps streaming (Dash cam layout) or stops
+        if (rearOn()) {
+            if (rear == null) rearSay("Opening the rear camera…");
+            else if (said != null) rearSay(said.toString());
+            else if (camRearOn) camStatus.setVisibility(View.GONE);
+            vis(rearAspect, true);                      // surfaceCreated -> startRear()
             showGuide();
         } else {
             stopRear();
-            rearAspect.setVisibility(View.GONE);
-            camFrame.setVisibility(View.VISIBLE);
-            if (camPlayingNow) camStatus.setVisibility(View.GONE); else setCamStatus("Connecting…");
-            updateCamSession();
+            vis(rearAspect, false);
         }
+        if (!camRearOn) { if (camPlayingNow) camStatus.setVisibility(View.GONE); else setCamStatus("Connecting…"); }
+        camLive.setVisibility(camRearOn ? rear != null ? View.VISIBLE : View.GONE : camPlayingNow ? View.VISIBLE : View.GONE);
+        updateCamSession();
+    }
+
+    void placeCams() {
+        if (camView == null) return;
+        android.util.DisplayMetrics m = getResources().getDisplayMetrics();
+        boolean up = m.heightPixels > m.widthPixels;
+        int half = camBoth ? (up ? m.heightPixels : m.widthPixels) / 2 + dp(2) : 0;
+        View[] v = {camFrame, camStatus, rearAspect, rearNote};
+        for (int i = 0; i < v.length; i++) {
+            FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) v[i].getLayoutParams();
+            boolean first = i < 2;
+            p.setMargins(first || up ? 0 : half, first || !up ? 0 : half, first && !up ? half : 0, first && up ? half : 0);
+            v[i].setLayoutParams(p);
+        }
+    }
+
+    void rearSay(String s) {
+        if (!camBoth) { setCamStatus(s); return; }
+        rearNote.setText(s);
+        rearNote.setVisibility(View.VISIBLE);
     }
 
     // ---- rear: head unit camera
@@ -4486,22 +4556,23 @@ public class MainActivity extends Activity {
     }
 
     void startRear() {
-        if (!camOpen || !camRearOn || rear != null) return;
+        if (!camOpen || !rearOn() || rear != null) return;
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-            setCamStatus("Allow camera access to see the rear camera.");
+            rearSay("Allow camera access to see the rear camera.");
             requestPermissions(new String[]{Manifest.permission.CAMERA}, 2);
             return;
         }
         final String id = rearCamId();
         if (id == null) {
-            setCamStatus("This head unit doesn't share its camera with apps.\nPick its camera app instead: Settings → Dash cam → Rear camera.");
+            rearSay("This head unit doesn't share its camera with apps.\nPick its camera app instead: Settings → Dash cam → Rear camera.");
             return;
         }
         rear = new RearCam(this, ui, new RearCam.Cb() {
-            @Override public void rearStatus(String s) { if (camOpen && camRearOn) setCamStatus(s); }
+            @Override public void rearStatus(String s) { if (camOpen && rearOn()) rearSay(s); }
             @Override public void rearPlaying() {
-                if (!camOpen || !camRearOn) return;
-                camStatus.setVisibility(View.GONE);
+                if (!camOpen || !rearOn()) return;
+                (camBoth ? rearNote : camStatus).setVisibility(View.GONE);
+                if (camBoth) return;                    // the front says when it is live
                 camLive.setVisibility(View.VISIBLE);
                 ui.removeCallbacks(hideCamBar);
                 ui.postDelayed(hideCamBar, 4000);
@@ -4535,7 +4606,7 @@ public class MainActivity extends Activity {
         ui.removeCallbacks(rearStartFallback);
         String id = rearPendingId;
         rearPendingId = null;
-        if (rear != null && id != null && camOpen && camRearOn) rear.start(id, rearSurface.getHolder().getSurface());
+        if (rear != null && id != null && camOpen && rearOn()) rear.start(id, rearSurface.getHolder().getSurface());
     }
 
     void stopRear() {
@@ -4547,8 +4618,9 @@ public class MainActivity extends Activity {
     // ---- view chrome
 
     void paintCamChips() {
-        chip(camFront, !camRearOn);
-        chip(camRear, camRearOn);
+        chip(camFront, camShown() == FRONT);
+        chip(camRear, camShown() == REAR);
+        chip(camBothKey, camShown() == BOTH);
     }
 
     void chip(TextView t, boolean on) {
@@ -4615,7 +4687,7 @@ public class MainActivity extends Activity {
         lp.height = dk(own ? 68 : 48);
         lp.topMargin = dk(own ? 16 : tight ? 0 : 8);
         volCard.setLayoutParams(lp);
-        volCard.setBackground(own && look != null ? look.card(dk(34)) : null);
+        volCard.setBackground(own && look != null ? card(dk(34)) : null);
         pad(volCard, own ? dk(16) : 0, 0, own ? dk(20) : 0, 0);
     }
 

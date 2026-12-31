@@ -3,6 +3,16 @@
 All notable changes to CarDash. Versions follow `MAJOR.MINOR[.PATCH]`; pre-releases are tagged
 `vX.Y-betaN`. Each `## vX.Y` section below becomes the notes of the matching GitHub release.
 
+## v4.20 — 2026-12-31
+
+### Added
+- **Front and rear cameras side by side**: tap *BOTH* in the camera view. The dash cam is on the left and the head unit's
+  own reversing camera on the right, one above the other on upright screens. CarDash remembers the choice. Needs a rear
+  camera that the head unit shares with apps.
+- **Frosted glass** (*Settings → Performance*, Android 12 and newer): the cards turn to glass, and the lights and houses
+  of the road pass softly behind them; with a wallpaper, its colours do. It replaces *Live glass blur*, which only
+  covered the menus. Off until you turn it on, or pick *Use what suits this unit* on a strong unit.
+
 ## v4.19 — 2026-12-31
 
 ### Added

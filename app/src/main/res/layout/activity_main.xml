@@ -14,7 +14,7 @@
 
         <!-- The road: no frame round it, it fades into the background under the cards. The chase cam's sky
              is its own layer under the road, so drifting clouds never redraw the road scene. -->
-        <FrameLayout
+        <xyz.ox1de.cardash.RoadBox
             android:id="@+id/carBox"
             android:layout_width="match_parent"
             android:layout_height="match_parent">
@@ -29,7 +29,7 @@
                 android:id="@+id/car"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent" />
-        </FrameLayout>
+        </xyz.ox1de.cardash.RoadBox>
 
         <LinearLayout
             android:id="@+id/content"
@@ -631,6 +631,23 @@
                 android:layout_height="match_parent" />
         </xyz.ox1de.cardash.AspectFrame>
 
+        <!-- what the rear camera is up to while both are shown; one of them uses camStatus -->
+        <TextView
+            android:id="@+id/rearNote"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:background="@drawable/bg_cam_status"
+            android:gravity="center"
+            android:lineSpacingExtra="4dp"
+            android:paddingLeft="22dp"
+            android:paddingTop="14dp"
+            android:paddingRight="22dp"
+            android:paddingBottom="14dp"
+            android:textColor="#FFF2F3F5"
+            android:textSize="16sp"
+            android:visibility="gone" />
+
         <TextView
             android:id="@+id/camStatus"
             android:layout_width="wrap_content"
@@ -719,6 +736,19 @@
                 android:paddingLeft="18dp"
                 android:paddingRight="18dp"
                 android:text="REAR"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/camBothKey"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:layout_marginStart="8dp"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:letterSpacing="0.1"
+                android:paddingLeft="18dp"
+                android:paddingRight="18dp"
+                android:text="BOTH"
                 android:textSize="13sp" />
         </LinearLayout>
 
