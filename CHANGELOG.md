@@ -3,6 +3,16 @@
 All notable changes to CarDash. Versions follow `MAJOR.MINOR[.PATCH]`; pre-releases are tagged
 `vX.Y-betaN`. Each `## vX.Y` section below becomes the notes of the matching GitHub release.
 
+## v4.19 — 2026-12-31
+
+### Added
+- **Trip replay**: open a trip and tap *Replay it on the map*. A car drives the route again in under a minute, with your
+  speed, the time, and every hard stop, hard start and quick corner marked. Drag along the speed line to jump to any
+  moment. Needs *Trips → Keep my routes*, which is off by default. Trips kept by older versions replay without speeds.
+- **The next turn, large on the road**: while a maps app guides you, its arrow, the distance and the street stand under
+  your speed like a road sign, which turns green from 200 m. Tap it to go to the maps app. Needs *Settings → Island →
+  Calls, messages and turns*; *Next turn on the road* below it switches the sign off.
+
 ## v4.18 — 2026-12-31
 
 ### Added

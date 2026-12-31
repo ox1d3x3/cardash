@@ -314,6 +314,9 @@ public class MainActivity extends Activity {
         sign = new SignView(this);
         ((FrameLayout) findViewById(R.id.speedSlot)).addView(sign);
         sign.setOnClickListener(v -> pages.open(Pages.LIMITS));
+        turnBox = new TurnView(this);
+        ((LinearLayout) drivePanel).addView(turnBox, 1);
+        turnBox.setOnClickListener(v -> fire(navOpen));
         weatherBox = new InfoCard(this);
         rightCol.addView(weatherBox);
         tyreBox = new TyreView(this);
@@ -753,6 +756,10 @@ public class MainActivity extends Activity {
         ((LinearLayout) greetBox).setGravity(left ? Gravity.RIGHT : Gravity.LEFT);
         sg.topMargin = dk(ring ? 140 : 22);
         sign.setLayoutParams(sg);
+        LinearLayout.LayoutParams tb = new LinearLayout.LayoutParams(dk(400), dk(108));
+        tb.topMargin = dk(ring ? 14 : 6);
+        tb.gravity = left ? Gravity.RIGHT : Gravity.LEFT;
+        turnBox.setLayoutParams(tb);
         gauge.style = bd.speed;
         gauge.thick = dk(10);
         gauge.invalidateSelf();
@@ -1325,6 +1332,18 @@ public class MainActivity extends Activity {
     }
 
     SignView sign;
+    private TurnView turnBox;
+    private Turn turnNow;
+    private android.graphics.Bitmap turnIcon;
+
+    /** The next turn, large on the road, while a maps app guides. */
+    void showTurn() {
+        if (turnBox == null) return;
+        boolean on = turnNow != null && !(turnNow.far.isEmpty() && turnNow.what.isEmpty()) && sp.getBoolean("bigTurn", true);
+        if (on) turnBox.show(turnNow, turnIcon);
+        vis(turnBox, on);
+    }
+
     final LimitFeed limitFeed = new LimitFeed(this);
     private boolean wasOver;
 
@@ -2812,6 +2831,9 @@ public class MainActivity extends Activity {
                 navKey = n.key;
                 navOpen = n.open;
                 island.setNav(n.title, n.text, n.icon);
+                turnNow = Turn.of(n.title, n.text);
+                turnIcon = n.icon;
+                showTurn();
             } else {
                 msgKey = n.key;
                 msgOpen = n.open;
@@ -2823,7 +2845,7 @@ public class MainActivity extends Activity {
 
         @Override public void onNoteGone(String key) {
             if (key.equals(callKey)) { callKey = null; callAnswer = callDecline = null; island.setCall(null, false, false); }
-            if (key.equals(navKey)) { navKey = null; navOpen = null; island.setNav(null, null, null); }
+            if (key.equals(navKey)) { navKey = null; navOpen = null; island.setNav(null, null, null); turnNow = null; turnIcon = null; showTurn(); }
             if (key.equals(msgKey)) { msgKey = null; msgOpen = null; island.clearMessage(); }
         }
     }
@@ -2834,6 +2856,9 @@ public class MainActivity extends Activity {
         callAnswer = callDecline = navOpen = msgOpen = null;
         island.setCall(null, false, false);
         island.setNav(null, null, null);
+        turnNow = null;
+        turnIcon = null;
+        showTurn();
         island.clearMessage();
         if (voice != null) voice.stop();
     }
