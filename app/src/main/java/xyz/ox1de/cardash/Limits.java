@@ -61,15 +61,19 @@ final class Limits {
         if (key == cell) return;
         cell = key;
         last = -1;
-        road = new int[0][];
-        if (file == null) return;
+        road = read(row, col);
+    }
+
+    /** The roads of one cell; their directions and limits go to flags and limit. */
+    private int[][] read(int row, int col) {
+        if (file == null) return new int[0][];
         int want = Math.floorMod(row, SIDE) * SIDE + Math.floorMod(col, SIDE), a = 0, z = u16(file, 4) - 1, at = -1;
         while (a <= z) {
             int m = (a + z) >>> 1, c = u16(file, 6 + 6 * m);
             if (c == want) { at = i32(file, 8 + 6 * m); break; }
             if (c < want) a = m + 1; else z = m - 1;
         }
-        if (at < 0) return;
+        if (at < 0) return new int[0][];
         try {
             p = at;
             int n = var();
@@ -83,8 +87,21 @@ final class Limits {
                 for (int k = 0; k < q.length; k += 2) { q[k] = y += zig(); q[k + 1] = x += zig(); }
                 r[i] = q;
             }
-            road = r; flags = f; limit = l;
-        } catch (RuntimeException e) { road = new int[0][]; }      // a damaged file: nothing known here
+            flags = f; limit = l;
+            return r;
+        } catch (RuntimeException e) { return new int[0][]; }      // a damaged file: nothing known here
+    }
+
+    /** The roads within about this many metres, as latitude, longitude pairs in 0.00001 degrees: for the parking map. */
+    java.util.List<int[]> around(double lat, double lon, double metres) {
+        java.util.List<int[]> l = new java.util.ArrayList<>();
+        if (!block(lat, lon).equals(name)) return l;
+        int dy = (int) (metres / 1.11195), dx = (int) (dy / Math.max(0.05, Math.cos(Math.toRadians(lat)))), la = e5(lat), lo = e5(lon);
+        for (int r = Math.floorDiv(la - dy, CELL); r <= Math.floorDiv(la + dy, CELL); r++)
+            for (int c = Math.floorDiv(lo - dx, CELL); c <= Math.floorDiv(lo + dx, CELL); c++)
+                if (block((r + 0.5) * CELL / 1e5, (c + 0.5) * CELL / 1e5).equals(name)) java.util.Collections.addAll(l, read(r, c));
+        cell = Long.MIN_VALUE;                                       // the limits read their own cell again
+        return l;
     }
 
     /**

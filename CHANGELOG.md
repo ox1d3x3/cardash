@@ -3,6 +3,21 @@
 All notable changes to CarDash. Versions follow `MAJOR.MINOR[.PATCH]`; pre-releases are tagged
 `vX.Y-betaN`. Each `## vX.Y` section below becomes the notes of the matching GitHub release.
 
+## v4.9 — not released yet
+
+### Added
+- **Parking** (*Settings → Driving → Parking*, off until you turn it on): CarDash remembers where you left
+  the car and since when, also while Android Auto is in front. With speed limits on, a small street map
+  shows the spot without internet. A code brings the place to your phone. Or ask "where did I park?"
+- **Parking timer**: set how long you may stay. A second code puts it in your phone's calendar, since the
+  unit sleeps with the ignition off. It warns you ten minutes before if the unit is on, and shows the time
+  left on the screensaver. Driving off ends it.
+- **Distance lines on the reversing camera** at 0.5, 1, 2 and 3 m, when CarDash shows that camera. Line them
+  up once in *Settings → Cameras*; until then they show no metres. They are a help, not a sensor.
+
+### Fixed
+- "Find a car park" by voice now looks for one.
+
 ## v4.8 — 2026-12-31
 
 ### Added

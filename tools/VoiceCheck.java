@@ -25,6 +25,12 @@ public final class VoiceCheck {
         one("play songs by Neon Avenue", Voice.PLAY_THIS, "neon avenue");
         one("Navigate to 12 Station Street, Midtown", Voice.GO, "12 station street midtown");
         one("take me home", Voice.GO, "home");
+        is("Where did I park?", ""+Voice.of("Where did I park?"), ""+Voice.PARKED);
+        is("where did I leave the car", ""+Voice.of("where did I leave the car"), ""+Voice.PARKED);
+        is("find my car", ""+Voice.of("find my car"), ""+Voice.PARKED);
+        is("where's my car", ""+Voice.of("where's my car"), ""+Voice.PARKED);
+        one("find a car park", Voice.GO, "car park");
+        one("take me to the park", Voice.GO, "the park");
         one("could you take me to the airport please", Voice.GO, "the airport");
         one("find the nearest petrol station", Voice.GO, "petrol station");
         one("go to work", Voice.GO, "work");

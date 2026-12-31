@@ -33,7 +33,7 @@ import java.util.Locale;
  */
 final class Pages {
 
-    static final int NONE = -1, SETTINGS = 0, PERF = 1, CAR = 2, RAW = 3, TRIPS = 4, CARE = 5, HEALTH = 6, RULES = 7, RULE = 8, VOICE = 9, BOARD = 10, WEATHER = 11, LIMITS = 12, TYRES = 13, KEYS = 14;
+    static final int NONE = -1, SETTINGS = 0, PERF = 1, CAR = 2, RAW = 3, TRIPS = 4, CARE = 5, HEALTH = 6, RULES = 7, RULE = 8, VOICE = 9, BOARD = 10, WEATHER = 11, LIMITS = 12, TYRES = 13, KEYS = 14, PARK = 15;
 
     final MainActivity a;
     final List<Integer> stack = new ArrayList<>();
@@ -145,7 +145,7 @@ final class Pages {
         b.setContentDescription(stack.size() > 1 ? "Back" : "Close");
         b.setOnClickListener(v -> back());
         head.addView(b, new LinearLayout.LayoutParams(k(66), k(66)));
-        TextView t = text(new String[]{"Settings", "Performance", "Car data", "Raw data", "Trips", "Car care", "Car health", "Routines", "Routine", "Voice control", "Your dashboard", "Weather", "Speed limits", "Tyre pressure", "Wheel buttons"}[top()], 30, L.text, true);
+        TextView t = text(new String[]{"Settings", "Performance", "Car data", "Raw data", "Trips", "Car care", "Car health", "Routines", "Routine", "Voice control", "Your dashboard", "Weather", "Speed limits", "Tyre pressure", "Wheel buttons", "Parking"}[top()], 30, L.text, true);
         t.setPadding(k(8), 0, 0, 0);
         head.addView(t);
         LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(MATCH, k(66));
@@ -158,7 +158,7 @@ final class Pages {
         bl.topMargin = k(10);
         root.addView(body, bl);
 
-        View left = top() == SETTINGS ? sections() : top() == PERF ? unitCard() : top() == TRIPS ? tripCard() : top() == CARE ? careCard() : top() == HEALTH ? healthCard() : top() == RULES ? rulesCard() : top() == RULE ? ruleCard() : top() == VOICE ? voiceCard() : top() == BOARD ? boardCard() : top() == WEATHER ? weatherCard() : top() == LIMITS ? limitsCard() : top() == TYRES ? tyreCard() : top() == KEYS ? keysCard() : carCard();
+        View left = top() == SETTINGS ? sections() : top() == PERF ? unitCard() : top() == TRIPS ? tripCard() : top() == CARE ? careCard() : top() == HEALTH ? healthCard() : top() == RULES ? rulesCard() : top() == RULE ? ruleCard() : top() == VOICE ? voiceCard() : top() == BOARD ? boardCard() : top() == WEATHER ? weatherCard() : top() == LIMITS ? limitsCard() : top() == TYRES ? tyreCard() : top() == KEYS ? keysCard() : top() == PARK ? parkCard() : carCard();
         LinearLayout.LayoutParams ll = a.port ? new LinearLayout.LayoutParams(MATCH, WRAP) : new LinearLayout.LayoutParams(k(top() == SETTINGS ? 300 : 420), MATCH);
         body.addView(left, ll);
         listScroll = new ScrollView(a);
@@ -186,6 +186,7 @@ final class Pages {
             case LIMITS: limitsRows(); break;
             case TYRES: tyreRows(); break;
             case KEYS: keysRows(); break;
+            case PARK: parkRows(); break;
             default: rawRows(); break;
         }
         FrameLayout.LayoutParams fl = new FrameLayout.LayoutParams(MATCH, MATCH);
@@ -350,6 +351,7 @@ final class Pages {
                 row("Steering wheel buttons", wk == 0 ? "Teach CarDash what each one does" : wk == 1 ? "1 button taught" : wk + " buttons taught", () -> open(KEYS));
                 row("Weather", a.weatherOn() ? "On" : "Off. The forecast for where you are, and rain on the road", () -> open(WEATHER));
                 row("Trips", a.tripsOn() ? "On" : "Off. Distance, time and where the car stands", () -> open(TRIPS));
+                row("Parking", a.parkLine() != null ? a.parkLine() : a.parkOn() ? "On" : "Off. Where you left the car, and a parking timer", () -> open(PARK));
                 String due = a.serviceDue();
                 row("Car care", due != null ? due : "Fuel cost and service reminders", due != null ? a.look.warn : a.look.text2, () -> open(CARE));
                 int rn = a.routines().rules.size();
@@ -380,6 +382,14 @@ final class Pages {
             case 5:
                 row("Dash cam on the dashboard", a.dashLayout() ? "Camera picture above the music" : "Off, your own dashboard is showing", a::pickLayout);
                 row("Dash cam and rear camera", "Address, sound, reversing camera", a::showCamSettings);
+                if (a.rearMode() == 1) {
+                    toggle("Distance lines", "On the reversing camera, when CarDash shows it", "guides", true, a.guide == null ? null : a::showGuide);
+                    if (sp.getBoolean("guides", true)) row("Line them up with your car", sp.contains("guide") ? "Done. Tap to change them" : "Needed once, parked. Until then they show no metres", sp.contains("guide") ? a.look.text2 : a.look.warn, () -> {
+                        if (a.lastSpeed > 1.4f) { a.toast("Do this parked"); return; }
+                        close();
+                        a.lineUp();
+                    });
+                }
                 break;
             case 6:
                 row("Add an app to the rail", "Long-press an app there to change or remove it", a::addDockApp);
@@ -739,7 +749,7 @@ final class Pages {
         tripBox = col();
         c.addView(tripBox);
         c.addView(new View(a), lp(1, a.port ? k(16) : 0, a.port ? 0 : 1f));
-        c.addView(button("Where the car stands", !Double.isNaN(a.trips().lat), this::showPlace), new LinearLayout.LayoutParams(MATCH, k(64)));
+        c.addView(button("Where the car stands", a.spot() != null, this::showPlace), new LinearLayout.LayoutParams(MATCH, k(64)));
         tripFacts();
         return c;
     }
@@ -801,30 +811,111 @@ final class Pages {
 
     /** The screen stays in the car, so the place goes onto your phone: a code to scan. */
     private void showPlace() {
-        final TripLog l = a.trips();
-        if (Double.isNaN(l.lat)) { a.toast(a.tripsOn() ? "No GPS yet" : "Turn trips on first"); return; }
+        final double[] p = a.spot();
+        if (p == null) { a.toast(a.tripsOn() || a.parkOn() ? "No GPS yet" : "Turn parking on first"); return; }
         if (a.lastSpeed > 1.4f) { a.toast("Do this parked"); return; }
-        final String at = String.format(Locale.US, "%.5f,%.5f", l.lat, l.lon);
-        boolean[][] q = Qr.of("https://maps.google.com/?q=" + at);
-        int n = Qr.N + 8;
+        final String at = String.format(Locale.US, "%.5f,%.5f", p[0], p[1]);
+        new AlertDialog.Builder(a, a.dlg()).setTitle("Where the car stands").setView(code("https://maps.google.com/?q=" + at, "Code with the car's place", "Scan it with your phone to find the way back to the car."))
+                .setPositiveButton("Close", null)
+                .setNeutralButton("Open in maps", (d, w) -> a.startSafe(new Intent(Intent.ACTION_VIEW, Uri.parse("geo:" + at + "?q=" + at))))
+                .setNegativeButton("Forget it", (d, w) -> {
+                    a.trips().forgetPlace();
+                    TripService.park(a).lat = Double.NaN;
+                    TripService.keep(a);
+                    refresh();
+                }).show();
+    }
+
+    /** A code for the phone's camera, with a line under it. */
+    private View code(String what, String name, String note) {
+        boolean[][] q = Qr.of(what);
+        int n = q.length + 8;
         android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(n, n, android.graphics.Bitmap.Config.ARGB_8888);
         b.eraseColor(0xFFFFFFFF);
-        for (int y = 0; y < Qr.N; y++) for (int x = 0; x < Qr.N; x++) if (q[y][x]) b.setPixel(x + 4, y + 4, 0xFF000000);
+        for (int y = 0; y < q.length; y++) for (int x = 0; x < q.length; x++) if (q[y][x]) b.setPixel(x + 4, y + 4, 0xFF000000);
         int side = Math.max(1, k(300) / n) * n;
         ImageView v = new ImageView(a);
         v.setImageBitmap(android.graphics.Bitmap.createScaledBitmap(b, side, side, false));
-        v.setContentDescription("Code with the car's place");
+        v.setContentDescription(name);
         LinearLayout c = col();
         c.setGravity(Gravity.CENTER_HORIZONTAL);
         c.setPadding(k(28), k(14), k(28), 0);
         c.addView(v, new LinearLayout.LayoutParams(side, side));
-        TextView t = text("Scan it with your phone to find the way back to the car.", 19, a.look.text2, false);
+        TextView t = text(note, 19, a.look.text2, false);
         t.setPadding(0, k(14), 0, 0);
         c.addView(t);
-        new AlertDialog.Builder(a, a.dlg()).setTitle("Where the car stands").setView(c)
-                .setPositiveButton("Close", null)
-                .setNeutralButton("Open in maps", (d, w) -> a.startSafe(new Intent(Intent.ACTION_VIEW, Uri.parse("geo:" + at + "?q=" + at))))
-                .setNegativeButton("Forget it", (d, w) -> { l.forgetPlace(); refresh(); }).show();
+        return c;
+    }
+
+    // ------------------------------------------------------------------ parking
+
+    void parkChanged() { if (top() == PARK) refresh(); }
+
+    private String clock(long t) { return android.text.format.DateFormat.getTimeFormat(a).format(new java.util.Date(t)); }
+
+    private View parkCard() {
+        LinearLayout c = card();
+        Park p = TripService.park(a);
+        double[] s = a.spot();
+        String left = a.parkLine();
+        boolean here = a.parkOn() && p.known();
+        c.addView(text(left != null ? left : s == null ? a.parkOn() ? "Waiting to drive off" : "Parking is off" : !here ? "Your car's last place" : p.driving ? "Driving" : "Parked since " + clock(p.since), 26,
+                left != null && p.left(TripService.now()) <= 10 ? a.look.warn : a.look.text, true));
+        java.util.List<int[]> roads = s == null ? null : a.limitFeed.limits.around(s[0], s[1], ParkView.REACH * 1.8);
+        if (roads != null && !roads.isEmpty()) {
+            ParkView v = new ParkView(a);
+            v.show(roads, s[0], s[1], a.look, k(26));
+            LinearLayout.LayoutParams vl = a.port ? new LinearLayout.LayoutParams(MATCH, k(260)) : lp(MATCH, 0, 1f);
+            vl.topMargin = vl.bottomMargin = k(14);
+            c.addView(v, vl);
+            c.addView(text("\u00a9 OpenStreetMap contributors, Overture Maps Foundation", 13, a.look.text2, false));
+        } else {
+            TextView t = text(s == null ? "CarDash notes the place each time you stop. It stays on this unit." : a.limitFeed.on() ? "No street map for this place yet." : "Turn on speed limits to see a street map here. It uses the same download.", 19, a.look.text2, false);
+            t.setPadding(0, k(12), 0, 0);
+            c.addView(t);
+            c.addView(new View(a), lp(1, a.port ? k(16) : 0, a.port ? 0 : 1f));
+        }
+        LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(MATCH, k(64));
+        bl.topMargin = k(12);
+        c.addView(button("Get it on my phone", s != null, this::showPlace), bl);
+        return c;
+    }
+
+    private void parkRows() {
+        final Park p = TripService.park(a);
+        toggle("Remember where I park", "Also while Android Auto or maps is in front, with a small notification", a.look.text2, a.parkOn(), on -> {
+            if (on && a.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+                a.requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, 1);
+                a.toast("Allow location first, then turn this on");
+                return;
+            }
+            a.sp.edit().putBoolean("park", on).apply();
+            TripService.sync(a);
+            refresh();
+        });
+        row("Parking timer", p.until == 0 ? "Off. Set how long you may stay" : a.parkLine() + ", until " + clock(p.until), this::pickParkTimer);
+        if (p.until != 0) row("Put the time on my phone", "The unit sleeps with the ignition off, so let your phone remind you", this::showParkEvent);
+        if (!a.limitFeed.on()) row("Street map", "Comes with speed limits. Off", () -> open(LIMITS));
+        row("In a garage", "GPS is lost on the way in, so CarDash keeps the last place it was sure of", null);
+        row("What is kept", "One place, the latest. It never leaves this unit, unless you scan the code.", null);
+    }
+
+    private void pickParkTimer() {
+        if (a.lastSpeed > 1.4f) { a.toast("Do this parked"); return; }
+        final int[] m = {0, 15, 30, 60, 90, 120, 180, 240, 480};
+        new AlertDialog.Builder(a, a.dlg()).setTitle("How long may you park?")
+                .setItems(new String[]{"No timer", "15 minutes", "30 minutes", "1 hour", "1 hour 30", "2 hours", "3 hours", "4 hours", "8 hours"}, (d, w) -> {
+                    a.setParkTimer(m[w] == 0 ? 0 : TripService.now() + m[w] * 60_000L);
+                    if (m[w] > 0) showParkEvent();
+                }).setNegativeButton("Cancel", null).show();
+    }
+
+    private void showParkEvent() {
+        long end = TripService.park(a).until;
+        if (end == 0) return;
+        new AlertDialog.Builder(a, a.dlg()).setTitle("Until " + clock(end))
+                .setView(code(Park.event(end), "Code with a calendar entry", "Scan it with your phone's camera and save the entry. It starts ten minutes before your time is up."))
+                .setPositiveButton("Close", null).show();
     }
 
     // ------------------------------------------------------------------ car care

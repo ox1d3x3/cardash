@@ -998,6 +998,7 @@ public class MainActivity extends Activity {
         }
         setT(clockTv, clockFmt.format(d));
         island.setClock(clockTv.getText().toString());
+        parkMinute();
         if (saverOn) saverFacts();
         setT(dateTv, dateFmt.format(d));
         clockBox.show(clockTv.getText().toString(), dateTv.getText().toString());
@@ -2671,6 +2672,63 @@ public class MainActivity extends Activity {
 
     boolean tripsOn() { return sp.getBoolean("trips", false); }
 
+    // ---- parking
+
+    boolean parkOn() { return sp.getBoolean("park", false); }
+
+    /** Latitude and longitude of the car, or null. */
+    double[] spot() {
+        Park p = TripService.park(this);
+        if (parkOn() && p.known()) return new double[]{p.lat, p.lon};
+        return Double.isNaN(trips().lat) ? null : new double[]{trips().lat, trips().lon};
+    }
+
+    void parkChanged() { pages.parkChanged(); if (saverOn) saverFacts(); }
+
+    /** @param end 0 = off */
+    void setParkTimer(long end) {
+        TripService.park(this).stay(end);
+        TripService.keep(this);
+        parkChanged();
+    }
+
+    /** "45 min left to park", or null without a timer. */
+    String parkLine() {
+        Park p = TripService.park(this);
+        if (p.until == 0) return null;
+        long m = p.left(TripService.now());
+        return m <= 0 ? "Parking time is up" : (m < 60 ? m + " min" : m / 60 + " h " + m % 60 + " min") + " left to park";
+    }
+
+    private void parkMinute() {
+        Park p = TripService.park(this);
+        if (!p.tell(TripService.now())) return;
+        TripService.keep(this);
+        beep();
+        toast(parkLine());
+    }
+
+    // ---- distance lines on the reversing camera
+
+    GuideView guide;
+
+    void showGuide() {
+        if (guide == null) { guide = new GuideView(this); rearAspect.addView(guide); }
+        vis(guide, sp.getBoolean("guides", true) || guide.adjusting);
+    }
+
+    void lineUp() {
+        if (rearMode() != 1) { toast("Choose the head unit's camera first: Settings, Cameras"); return; }
+        openCam();
+        if (!camOpen) return;                          // it asked something first
+        switchCam(true);
+        showGuide();
+        guide.adjust(true);
+        showGuide();
+        ui.removeCallbacks(hideCamBar);
+        camBar.setVisibility(View.INVISIBLE);
+    }
+
     void tripChanged() {                       // at most every 5 s while a trip is on
         if (!car.live && !shows(Board.TRIP)) renderCar();
         renderTrip();
@@ -3000,6 +3058,11 @@ public class MainActivity extends Activity {
                 if (f != null) pages.open(Pages.HEALTH);
                 break;
             }
+            case Voice.PARKED:
+                if (spot() == null) { answer("I don't know where the car was parked", "Turn parking on in Settings, Driving", true); break; }
+                hushVoice();
+                pages.open(Pages.PARK);
+                break;
             case Voice.TRIP: {
                 TripLog l = trips();
                 TripLog.Trip t = l.cur != null ? l.cur : l.trips.isEmpty() ? null : l.trips.get(l.trips.size() - 1);
@@ -3939,6 +4002,7 @@ public class MainActivity extends Activity {
     void closeCam() {
         if (!camOpen) return;
         camOpen = false;
+        if (guide != null) guide.adjust(false);
         camLinkOk = false; // the override was for this viewing only
         camRearOn = false;
         ui.removeCallbacks(hideCamBar);
@@ -3991,6 +4055,7 @@ public class MainActivity extends Activity {
             setCamStatus("Opening the rear camera…");
             camFrame.setVisibility(View.GONE);      // dash cam keeps streaming (Dash cam layout) or stops
             rearAspect.setVisibility(View.VISIBLE);  // surfaceCreated -> startRear()
+            showGuide();
         } else {
             stopRear();
             rearAspect.setVisibility(View.GONE);
@@ -4424,6 +4489,7 @@ public class MainActivity extends Activity {
         if (sp.getBoolean("saverFacts", true)) {
             String open = car.live ? openDoors() : null, bad = watch.now != Health.FINE ? Health.TITLE[watch.now] : tyreLine();
             if (open != null && !open.isEmpty()) l.add(new SaverFace.Fact(open, "", true));
+            if (parkLine() != null) l.add(new SaverFace.Fact(parkLine(), "", TripService.park(this).left(TripService.now()) <= 10));
             if (bad != null) l.add(new SaverFace.Fact(bad, "", true));
             if (weatherOn() && !sky.old(System.currentTimeMillis())) l.add(new SaverFace.Fact(degrees(sky.temp) + "°", weatherLine(), sky.icy()));
             String fuel = car.live ? carValue(CarCodec.FUEL, car.values.get(CarCodec.FUEL)) : null;

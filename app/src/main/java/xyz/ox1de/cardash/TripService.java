@@ -20,7 +20,7 @@ import java.io.File;
 
 /**
  * Keeps the trip log and the driving routines going while maps or music is in front of the dashboard.
- * Only runs if the owner turned trips on or made a routine that depends on driving. One GPS fix a second and a few sums; Android asks for a notification in return.
+ * Only runs if the owner turned trips or parking on, or made a routine that depends on driving. One GPS fix a second and a few sums; Android asks for a notification in return.
  */
 public class TripService extends Service {
 
@@ -48,7 +48,23 @@ public class TripService extends Service {
     }
 
     static boolean logging(Context c) { return c.getSharedPreferences("cardash", 0).getBoolean("trips", false); }
-    static boolean on(Context c) { return logging(c) || routines(c).needsGps(); }
+    static boolean parking(Context c) { return c.getSharedPreferences("cardash", 0).getBoolean("park", false); }
+    static boolean on(Context c) { return logging(c) || parking(c) || routines(c).needsGps(); }
+
+    private static Park park;
+
+    /** Where the car was left. Main thread only. */
+    static Park park(Context c) {
+        if (park == null) park = Park.of(c.getSharedPreferences("cardash", 0).getString("parked", ""));
+        return park;
+    }
+
+    static void keep(Context c) { c.getSharedPreferences("cardash", 0).edit().putString("parked", park(c).text()).apply(); }
+
+    private static long gpsAhead = Long.MIN_VALUE;       // GPS time less the time since the unit started
+
+    /** The time by GPS if there was a fix, because the unit's own clock can be wrong after a start. */
+    static long now() { return gpsAhead == Long.MIN_VALUE ? System.currentTimeMillis() : android.os.SystemClock.elapsedRealtime() + gpsAhead; }
 
     /** Starts or stops it to match the setting. Call with the dashboard on screen. */
     static void sync(Context c) {
@@ -73,6 +89,11 @@ public class TripService extends Service {
                     getSharedPreferences("cardash", 0).edit().putLong("rtMoved", movedKept).apply();
                 }
             }
+            gpsAhead = l.getTime() - l.getElapsedRealtimeNanos() / 1_000_000;
+            if (parking(TripService.this) && park(TripService.this).fix(l.getTime(), l.getLatitude(), l.getLongitude(), l.hasSpeed() ? l.getSpeed() : 0, l.hasAccuracy() ? l.getAccuracy() : 50)) {
+                keep(TripService.this);
+                if (MainActivity.live != null) MainActivity.live.parkChanged();
+            }
             if (!logging(TripService.this)) return;
             TripLog t = log(TripService.this);
             t.fix(l.getTime(), l.getLatitude(), l.getLongitude(), l.hasSpeed() ? l.getSpeed() : 0, l.hasAccuracy() ? l.getAccuracy() : 50);
@@ -89,7 +110,7 @@ public class TripService extends Service {
         nm.createNotificationChannel(new NotificationChannel("trips", "Trips and routines", NotificationManager.IMPORTANCE_MIN));
         startForeground(7, new Notification.Builder(this, "trips")
                 .setSmallIcon(R.drawable.ic_map)
-                .setContentTitle(logging(this) ? "Logging your trips" : "Watching for your routines")
+                .setContentTitle(logging(this) ? "Logging your trips" : parking(this) ? "Remembering where you park" : "Watching for your routines")
                 .setContentText("Turn it off in CarDash, Settings, Driving")
                 .setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE))
                 .build());

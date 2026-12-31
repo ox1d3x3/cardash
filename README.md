@@ -579,6 +579,8 @@ app/src/main/java/xyz/ox1de/cardash/
 ├── TripLog.java, TripService.java, Qr.java   trips, fuel, service reminders, parking code
 ├── Health.java           fault codes in plain words, heat and battery watch
 ├── Heat.java             draws less while the unit itself is very hot
+├── Park.java             where the car was left, and the parking timer
+├── Guide.java            distance lines for the reversing camera
 ├── Routines.java         the owner's rules and when they are due
 ├── Voice.java            turns a spoken sentence into an order
 ├── Weather.java          what the forecast means for a drive

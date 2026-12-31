@@ -18,9 +18,9 @@ public final class TripLogCheck {
     public static void main(String[] a) throws Exception {
         if (a.length > 0) {
             boolean[][] m = Qr.of(a[0]);
-            int z = 8, q = 4, n = (Qr.N + 2 * q) * z;
+            int z = 8, q = 4, N = m.length, n = (N + 2 * q) * z;
             StringBuilder b = new StringBuilder("P1\n" + n + " " + n + "\n");
-            for (int y = 0; y < n; y++) { for (int x = 0; x < n; x++) { int r = y / z - q, c = x / z - q; b.append(r >= 0 && c >= 0 && r < Qr.N && c < Qr.N && m[r][c] ? "1 " : "0 "); } b.append('\n'); }
+            for (int y = 0; y < n; y++) { for (int x = 0; x < n; x++) { int r = y / z - q, c = x / z - q; b.append(r >= 0 && c >= 0 && r < N && c < N && m[r][c] ? "1 " : "0 "); } b.append('\n'); }
             System.out.print(b);
             return;
         }

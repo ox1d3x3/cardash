@@ -11,7 +11,7 @@ final class Voice {
 
     static final int NOTHING = 0, PLAY = 1, PAUSE = 2, NEXT = 3, PREVIOUS = 4, PLAY_THIS = 5, LOUDER = 6, SOFTER = 7, VOLUME = 8, MUTE = 9,
             GO = 10, CALL = 11, OPEN = 12, HOME = 13, SAVER = 14, READ = 15, TIME = 16, SPEED = 17, FUEL = 18, DOORS = 19, FAULTS = 20, TRIP = 21,
-            CAMERA = 22, SETTINGS = 23, APPS = 24, STOP = 25, LAYOUT = 26, WEATHER = 27, LIMIT = 28, TYRES = 29, LINK = 30;
+            CAMERA = 22, SETTINGS = 23, APPS = 24, STOP = 25, LAYOUT = 26, WEATHER = 27, LIMIT = 28, TYRES = 29, LINK = 30, PARKED = 31;
 
     static final class Order {
         final int what;
@@ -54,10 +54,11 @@ final class Voice {
         if (m.matches() && !m.group(1).matches("(me )?(the|my)|me")) return new Order(LAYOUT, m.group(1));
 
         String r;
+        if (s.matches("(where is|where's|find|show me)( the| my)? (car|vehicle)|where (did i|have i|am i|i) (park|parked|leave|left)( (the|my) (car|vehicle))?|where('s| is) (the|my) (car|vehicle) parked")) return new Order(PARKED, null);
         if (s.matches("((go )?back to|open|show|show me|start|launch|return to|go to)? ?(android auto|(apple )?car ?play)")) return new Order(LINK, null);
         if ((r = rest(s, "(navigate|take me|drive|drive me|go|directions|give me directions|get directions|show me the way|route|find the way)( to)?")) != null
                 && !s.startsWith("go home screen")) { if (!r.matches("(the )?(dashboard|home screen|car ?dash|settings|cameras?)")) return new Order(GO, r); s = "open " + r; }
-        if ((r = rest(s, "(find|search for|where is|where's)( the| a)?( nearest| closest)?")) != null && !r.matches("(the )?car.*")) return new Order(GO, r);
+        if ((r = rest(s, "(find|search for|where is|where's)( the| a)?( nearest| closest)?")) != null && !r.matches("(the |my )?car")) return new Order(GO, r);
         if ((r = rest(s, "(call|phone|ring|dial)")) != null) return new Order(CALL, r);
         if (s.matches("(make a (phone )?call|call|phone)")) return new Order(CALL, "");
 
